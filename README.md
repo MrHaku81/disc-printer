@@ -84,11 +84,15 @@ any printer whose CUPS/PPD setup exposes a disc tray should work.
 | Printer | Detection | Disc printing | Notes |
 |---|---|---|---|
 | Canon PIXMA TS705a ("TS700 series" in CUPS) | ✅ | ✅ | Multi-purpose tray, full-surface color prints |
+| Epson XP-970 ("XP-970 Series" in CUPS, driverless / IPP Everywhere) | ✅ | ✅ | Tray holds the disc by its centre hole. Confirmed with 0.3.0 by [JPinTX](https://github.com/JPinTX), see [#3](https://github.com/MrHaku81/disc-printer/issues/3) |
 
 ### Should work (untested)
 
-Canon PIXMA models with a multi-purpose (disc) tray and Epson models with disc print
-support — reports welcome!
+Other Canon PIXMA models with a multi-purpose (disc) tray and other Epson models with
+disc print support — reports welcome!
+
+**Mini discs (80 mm):** so far only simulated — 80 mm dimensions printed on a 120 mm
+disc (Epson XP-970). Printing on a real 80 mm disc is still untested.
 
 **Tested a different model?** Please report it in
 [Issue #1](https://github.com/MrHaku81/disc-printer/issues/1) — model name, whether

@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Textelemente, Zoll-Angaben, die beiden Menüfenster, Japanisch und Deutsch).
   Die Bilder liegen in `docs/screenshots/` und gehören nicht zum Paket
 
+### Changed
+- **README:** Epson XP-970 (treiberlos, IPP Everywhere) als getestet
+  eingetragen, bestätigt mit 0.3.0 von JPinTX (#3). 80 mm ist bisher nur
+  nachgestellt (80-mm-Maße auf einer 120-mm-Disc)
+
 ## [0.3.0] – 2026-11-24
 
 Neues Symbol und ein Menü in der Kopfleiste; am Drucken hat sich nichts

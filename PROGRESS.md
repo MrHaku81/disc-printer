@@ -1,9 +1,10 @@
 # Arbeitsstand und Release-Notizen
 
 Stand: 0.3.0 ist seit 2026-11-24 auf GitHub veröffentlicht (Release mit
-Flatpak-Bundle, Tag `v0.3.0` von Klaus unterschrieben). Das AUR-Paket 0.3.0
-folgt durch Klaus; bis dahin bleibt `/var/tmp/disc-printer-0.3.0/` liegen.
-Davor: 0.2.0 am 2026-11-21 (GitHub, AUR 0.2.0-2).
+Flatpak-Bundle, Tag `v0.3.0` von Klaus unterschrieben), im AUR als 0.3.0-1
+seit 2026-11-24. Davor: 0.2.0 am 2026-11-21 (GitHub, AUR 0.2.0-2).
+Epson XP-970 mit 0.3.0 bestätigt am 2026-12-08 von JPinTX (#3); Issue #3
+geschlossen am 2026-12-09.
 
 ## Geklärt
 
@@ -35,6 +36,13 @@ vorschlagen; neue Entscheidungen am Ende eines Auftrags hier eintragen.
   unterschrieben mit seinem SSH-Schlüssel (`git tag -s`). Claude Code legt
   keine Release-Tags mehr an, pusht und ändert keine Tags. Grund: Der
   Schlüssel bleibt bei Klaus, und GitHub zeigt den Tag als „Verified“.
+- **2026-12-09, getestete Drucker im README:** werden mit Verweis auf die
+  Issue eingetragen. Ein Tester wird nur genannt, wenn er ausdrücklich
+  zugestimmt hat. JPinTX hat zugestimmt (#3).
+- **2026-12-09, HP und Brother:** werden erst angegangen, wenn eine Issue
+  dazu kommt, dann gemeinsam mit dem Melder (Entscheidung von Klaus). Kein
+  Gebrauchtgerät, keine Änderung am Code auf Verdacht; siehe „Vorarbeit:
+  HP und Brother“.
 
 ## Release-Ablauf (so lief 0.1.3, für 0.2.0 und 0.3.0 wiederholt; Tags seit 0.3.0 durch Klaus)
 
@@ -153,14 +161,38 @@ genügt.
 
 ## Offene Punkte
 
-- **Mini-Discs (80 mm):** einstellbar (außen 70–80 mm), aber nicht am Drucker
-  getestet. Der Canon TS705a nimmt nur 12-cm-Discs; JPinTX will am Epson
-  prüfen, ob der Druck zentriert landet (#3).
+- **Mini-Discs (80 mm):** einstellbar (außen 70–80 mm). Am Epson XP-970
+  nachgestellt (80-mm-Maße in der App, gedruckt auf eine 120-mm-Disc,
+  Ergebnis wie erwartet, JPinTX, #3), aber nicht auf einer echten
+  80-mm-Disc getestet. JPinTX besorgt eventuell Mini-Discs, ohne Termin.
+  Der Canon TS705a nimmt nur 12-cm-Discs.
+- Offen: ob der Epson die Disc-Größe selbst erkennt (Loch im Fach an der
+  80-mm-Grenze). Epson-Fächer halten die Disc über einen Knopf in der Mitte.
 - Notiz, nicht geplant: Idee eines 80-mm-Adapters für das Canon-Fach, um
   Mini-Discs auch hier testen zu können.
 - **Nächste Version:** `<screenshots>`-Block in der Metainfo mit
   `main-window.png` (Standard) und `print-area-full-face.png`, als Adressen
   auf die Bilder in `docs/screenshots/` am Release-Tag.
+
+## Vorarbeit: HP und Brother (ungetestet, kein Gerät)
+
+Stand 2026-12-09, geprüft an den PPD-Dateien der Treiber.
+
+- **HP Photosmart C5200-, D5100-, D5400-, C5500-Reihe** (HPLIP/hpcups,
+  geprüft an 3.12.11): `InputSlot` `CDDVDTray`, `MediaType` `CDDVDMedia`,
+  `PageSize` `CDDVD80` und `CDDVD120`. Unsere Erkennung findet den Drucker,
+  wählt aber `CDDVD80`, weil es zuerst in der Datei steht. Die Seite
+  `CDDVD120` misst 360×360 pt = 127 mm, nicht 120 mm; Versatz zu erwarten.
+  C5300-Reihe (C5380): keine Disc-Einträge in hpcups.
+- **Brother DCP-J925DW, MFC-J825DW, MFC-J835DW** (Brother-Treiber
+  cupswrapper 1.1.2): `PageSize` `Br12cmDisc_B` (340×340 pt = 120 mm),
+  `BRMediaType` `PrintableDisc` / `GlossyPrintableDisc`, kein `InputSlot`.
+  Unsere Erkennung findet diese Drucker nicht, weil sie nur `InputSlot` und
+  `MediaType` prüft. Ob die Geräte treiberlos (AirPrint) das Disc-Fach
+  melden, ist unbekannt.
+- **Entscheidung von Klaus:** kein Gebrauchtgerät, keine Änderung am Code
+  auf Verdacht. Erst handeln, wenn eine Issue dazu kommt, dann gemeinsam mit
+  dem Melder.
 
 ## Befunde
 
@@ -181,3 +213,7 @@ genügt.
   (AUR) nicht in Schreibmaschinenschrift, im Flatpak schon (von Klaus am
   2026-11-24 beobachtet). Das Label hat die CSS-Klasse `monospace`; ob das
   Theme des Systems sie nicht kennt, ist nicht geprüft.
+- Der Bereich „Bild-Position & Zoom“ gilt nur fürs Hintergrundbild. Zwei
+  Lösungen zur Wahl: Überschrift „Hintergrundbild: Position & Zoom“, oder
+  den Bereich ausblenden, solange kein Hintergrundbild geladen ist. Klaus
+  entscheidet.
