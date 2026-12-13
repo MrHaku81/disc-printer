@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Drehen für Hintergrund und Bild-Elemente:** 90°-Buttons (↺/↻) im Panel;
+  Bild-Elemente weiterhin frei per Kreis-Handle auf der Vorschau. Nützlich für
+  Hochformat-Fotos im CR80-Kartenlayout. Rotation des Hintergrunds wird in
+  `.discprint` gespeichert.
+
 ## [0.4.0] – 2026-12-08
 
 PVC-/NFC-Karten (CR80) neben Disc-Labels: gleiches 120×120-mm-Druckbild und dieselben

@@ -786,13 +786,6 @@ class MainWindow(Gtk.ApplicationWindow):
         fr_row.append(self._clear_img_btn)
         box.append(fr_row)
 
-        hint = Gtk.Label(xalign=0.0)
-        hint.set_markup(
-            f"<small><i>{_('Hintergrundbild: nur Position &amp; Zoom, kein Drehen/Spiegeln.')}</i></small>"
-        )
-        hint.set_margin_start(4)
-        box.append(hint)
-
         box.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
 
         self._transform_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -800,7 +793,9 @@ class MainWindow(Gtk.ApplicationWindow):
 
         t_title = Gtk.Label(xalign=0.0)
         # TRANSLATORS: Section title; "&" must stay as "&amp;" in Pango markup
-        t_title.set_markup(f"<b>{GLib.markup_escape_text(_('Bild-Position & Zoom'))}</b>")
+        t_title.set_markup(
+            f"<b>{GLib.markup_escape_text(_('Bild-Position, Zoom & Drehen'))}</b>"
+        )
         self._transform_box.append(t_title)
 
         sc_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -840,9 +835,25 @@ class MainWindow(Gtk.ApplicationWindow):
         nudge_row.append(rst_t)
         self._transform_box.append(nudge_row)
 
+        rot_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        rot_row.set_margin_start(4)
+        rot_l = Gtk.Button(label="↺ 90°")
+        rot_l.set_tooltip_text(_("Hintergrund 90° gegen den Uhrzeigersinn"))
+        rot_l.set_hexpand(True)
+        rot_l.connect("clicked", lambda _b: self._on_bg_rotate(-90.0))
+        rot_row.append(rot_l)
+        rot_r = Gtk.Button(label="↻ 90°")
+        rot_r.set_tooltip_text(_("Hintergrund 90° im Uhrzeigersinn"))
+        rot_r.set_hexpand(True)
+        rot_r.connect("clicked", lambda _b: self._on_bg_rotate(90.0))
+        rot_row.append(rot_r)
+        self._bg_rot_lbl = Gtk.Label(label="0°", width_chars=5, xalign=1.0)
+        rot_row.append(self._bg_rot_lbl)
+        self._transform_box.append(rot_row)
+
         th = Gtk.Label(xalign=0.0)
         th.set_markup(
-            f"<small><i>{_('Bild ziehen = verschieben · Mausrad = Zoom')}</i></small>"
+            f"<small><i>{_('Bild ziehen = verschieben · Mausrad = Zoom · 90°-Drehen fürs Kartenlayout')}</i></small>"
         )
         th.set_margin_start(4)
         self._transform_box.append(th)
@@ -1156,6 +1167,7 @@ class MainWindow(Gtk.ApplicationWindow):
         s.bg_img_x_mm      = loaded.bg_img_x_mm
         s.bg_img_y_mm      = loaded.bg_img_y_mm
         s.bg_img_scale     = loaded.bg_img_scale
+        s.bg_img_rotation  = loaded.bg_img_rotation
         s.elements         = loaded.elements
         s.images           = loaded.images
         s.selected_element = None
@@ -1189,6 +1201,7 @@ class MainWindow(Gtk.ApplicationWindow):
             self._clear_img_btn.set_sensitive(False)
             self._transform_box.set_sensitive(False)
         self._sync_scale_slider(s.bg_img_scale)
+        self._sync_bg_rotation_label()
 
         self._rebuild_panel()
         self._canvas.update_cursor()
@@ -1265,16 +1278,35 @@ class MainWindow(Gtk.ApplicationWindow):
         hdr.append(add_btn)
         box.append(hdr)
 
-        self._flip_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._flip_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self._flip_box.set_margin_start(4)
+        flip_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         fh = Gtk.Button(label="↔ " + _("H spiegeln"))
         fh.set_hexpand(True)
         fh.connect("clicked", lambda _: self._on_flip(horizontal=True))
-        self._flip_box.append(fh)
+        flip_row.append(fh)
         fv = Gtk.Button(label="↕ " + _("V spiegeln"))
         fv.set_hexpand(True)
         fv.connect("clicked", lambda _: self._on_flip(horizontal=False))
-        self._flip_box.append(fv)
+        flip_row.append(fv)
+        self._flip_box.append(flip_row)
+        rot_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        rl = Gtk.Button(label="↺ 90°")
+        rl.set_tooltip_text(_("Ausgewähltes Bild 90° gegen den Uhrzeigersinn"))
+        rl.set_hexpand(True)
+        rl.connect("clicked", lambda _: self._on_img_rotate(-90.0))
+        rot_row.append(rl)
+        rr = Gtk.Button(label="↻ 90°")
+        rr.set_tooltip_text(_("Ausgewähltes Bild 90° im Uhrzeigersinn"))
+        rr.set_hexpand(True)
+        rr.connect("clicked", lambda _: self._on_img_rotate(90.0))
+        rot_row.append(rr)
+        self._flip_box.append(rot_row)
+        tip = Gtk.Label(xalign=0.0)
+        tip.set_markup(
+            f"<small><i>{_('Freies Drehen: Kreis-Handle auf der Vorschau ziehen')}</i></small>"
+        )
+        self._flip_box.append(tip)
         self._flip_box.set_visible(False)
         box.append(self._flip_box)
 
@@ -1731,6 +1763,28 @@ class MainWindow(Gtk.ApplicationWindow):
             else:
                 row.remove_css_class("activatable")
 
+    def _on_img_rotate(self, delta_deg: float) -> None:
+        img = self._state.selected_image
+        if img is None or img.locked:
+            return
+        before = img.rotation
+        after = (before + delta_deg) % 360.0
+        if after > 180.0:
+            after -= 360.0
+        img.rotation = after
+        self._canvas.refresh()
+        log.info(f"Image '{img.display_name}' rotation: {after:.1f}°")
+
+        def apply(r: float, i: ImageElement = img) -> None:
+            i.rotation = r
+            self._canvas.refresh()
+
+        self._history.push(Command(
+            lambda n=img.display_name: _("Drehen") + f": {n}",
+            undo_fn=lambda: apply(before),
+            redo_fn=lambda: apply(after),
+        ))
+
     def _on_flip(self, horizontal: bool) -> None:
         img = self._state.selected_image
         if img is None:
@@ -1987,6 +2041,7 @@ class MainWindow(Gtk.ApplicationWindow):
         old_x       = self._state.bg_img_x_mm
         old_y       = self._state.bg_img_y_mm
         old_scale   = self._state.bg_img_scale
+        old_rot     = self._state.bg_img_rotation
         try:
             pixbuf  = GdkPixbuf.Pixbuf.new_from_file(path)
             surface = pixbuf_to_cairo(pixbuf)
@@ -1996,6 +2051,7 @@ class MainWindow(Gtk.ApplicationWindow):
             self._clear_img_btn.set_sensitive(True)
             self._transform_box.set_sensitive(True)
             self._sync_scale_slider(1.0)
+            self._sync_bg_rotation_label()
             self._canvas.update_cursor()
             self._canvas.refresh()
             log.info(
@@ -2009,17 +2065,20 @@ class MainWindow(Gtk.ApplicationWindow):
                     self._state.bg_img_x_mm  = old_x
                     self._state.bg_img_y_mm  = old_y
                     self._state.bg_img_scale = old_scale
+                    self._state.bg_img_rotation = old_rot
                     name = Path(old_path).name if old_path else _("(aus Datei geladen)")
                     self._bg_file_label.set_text(name)
                     self._clear_img_btn.set_sensitive(True)
                     self._transform_box.set_sensitive(True)
                     self._sync_scale_slider(old_scale)
+                    self._sync_bg_rotation_label()
                 else:
                     self._state.clear_bg_image()
                     self._bg_file_label.set_text(_("(kein Bild)"))
                     self._clear_img_btn.set_sensitive(False)
                     self._transform_box.set_sensitive(False)
                     self._sync_scale_slider(1.0)
+                    self._sync_bg_rotation_label()
                 self._canvas.update_cursor()
                 self._canvas.refresh()
 
@@ -2030,6 +2089,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 self._clear_img_btn.set_sensitive(True)
                 self._transform_box.set_sensitive(True)
                 self._sync_scale_slider(1.0)
+                self._sync_bg_rotation_label()
                 self._canvas.update_cursor()
                 self._canvas.refresh()
 
@@ -2044,11 +2104,13 @@ class MainWindow(Gtk.ApplicationWindow):
         old_x       = self._state.bg_img_x_mm
         old_y       = self._state.bg_img_y_mm
         old_scale   = self._state.bg_img_scale
+        old_rot     = self._state.bg_img_rotation
         self._state.clear_bg_image()
         self._bg_file_label.set_text(_("(kein Bild)"))
         self._clear_img_btn.set_sensitive(False)
         self._transform_box.set_sensitive(False)
         self._sync_scale_slider(1.0)
+        self._sync_bg_rotation_label()
         self._canvas.update_cursor()
         self._canvas.refresh()
         log.info(f"Background image removed: {old_path}")
@@ -2058,11 +2120,13 @@ class MainWindow(Gtk.ApplicationWindow):
             self._state.bg_img_x_mm  = old_x
             self._state.bg_img_y_mm  = old_y
             self._state.bg_img_scale = old_scale
+            self._state.bg_img_rotation = old_rot
             name = Path(old_path).name if old_path else _("(aus Datei geladen)")
             self._bg_file_label.set_text(name)
             self._clear_img_btn.set_sensitive(True)
             self._transform_box.set_sensitive(True)
             self._sync_scale_slider(old_scale)
+            self._sync_bg_rotation_label()
             self._canvas.update_cursor()
             self._canvas.refresh()
 
@@ -2072,6 +2136,7 @@ class MainWindow(Gtk.ApplicationWindow):
             self._clear_img_btn.set_sensitive(False)
             self._transform_box.set_sensitive(False)
             self._sync_scale_slider(1.0)
+            self._sync_bg_rotation_label()
             self._canvas.update_cursor()
             self._canvas.refresh()
 
@@ -2116,7 +2181,8 @@ class MainWindow(Gtk.ApplicationWindow):
         return GLib.SOURCE_REMOVE
 
     def _apply_bg_transform(self, x: float | None = None, y: float | None = None,
-                            scale: float | None = None) -> None:
+                            scale: float | None = None,
+                            rotation: float | None = None) -> None:
         s = self._state
         if x is not None:
             s.bg_img_x_mm = x
@@ -2125,7 +2191,38 @@ class MainWindow(Gtk.ApplicationWindow):
         if scale is not None:
             s.bg_img_scale = scale
             self._sync_scale_slider(scale)
+        if rotation is not None:
+            s.bg_img_rotation = rotation
+            self._sync_bg_rotation_label()
         self._canvas.refresh()
+
+    def _sync_bg_rotation_label(self) -> None:
+        if not hasattr(self, "_bg_rot_lbl"):
+            return
+        r = self._state.bg_img_rotation
+        # Anzeige −180…180 für Lesbarkeit
+        shown = ((r + 180.0) % 360.0) - 180.0
+        if abs(shown) < 0.05:
+            shown = 0.0
+        self._bg_rot_lbl.set_text(f"{shown:.0f}°")
+
+    def _on_bg_rotate(self, delta_deg: float) -> None:
+        if self._state.bg_surface is None:
+            return
+        self._flush_gestures()
+        before = self._state.bg_img_rotation
+        after = (before + delta_deg) % 360.0
+        if after > 180.0:
+            after -= 360.0
+        if abs(after - before) < 0.01:
+            return
+        self._apply_bg_transform(rotation=after)
+        log.info(f"Background image rotation: {after:.1f}°")
+        self._history.push(Command(
+            lambda: _("Drehen") + ": " + _("Hintergrund"),
+            undo_fn=lambda: self._apply_bg_transform(rotation=before),
+            redo_fn=lambda: self._apply_bg_transform(rotation=after),
+        ))
 
     def _track_img_gesture(self, kind: str, img_id: int, timers: dict,
                            commit) -> None:
@@ -2216,8 +2313,8 @@ class MainWindow(Gtk.ApplicationWindow):
     def _on_reset_transform(self, _btn) -> None:
         self._flush_gestures()
         s = self._state
-        before = (s.bg_img_x_mm, s.bg_img_y_mm, s.bg_img_scale)
-        after = (0.0, 0.0, 1.0)
+        before = (s.bg_img_x_mm, s.bg_img_y_mm, s.bg_img_scale, s.bg_img_rotation)
+        after = (0.0, 0.0, 1.0, 0.0)
         if before == after:
             return
         self._apply_bg_transform(*after)

@@ -478,9 +478,11 @@ class DiscCanvas(Gtk.DrawingArea):
         sc   = base * state.bg_img_scale
         ox   = state.bg_img_x_mm * ppm
         oy   = state.bg_img_y_mm * ppm
+        rot  = math.radians(state.bg_img_rotation)
 
         cr.save()
         cr.translate(cx + ox, cy + oy)
+        cr.rotate(rot)
         cr.scale(sc, sc)
         cr.translate(-iw / 2, -ih / 2)
         cr.set_source_surface(surf, 0, 0)

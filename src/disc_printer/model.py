@@ -120,12 +120,13 @@ class DesignState:
         self.inner_mm:   float = DEFAULT_INNER_MM
         self.outer_mm:   float = DEFAULT_OUTER_MM
         self.bg_color:   tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0)
-        # Legacy Hintergrundbild (einfaches bg ohne Rotation/Flip)
+        # Legacy Hintergrundbild (Position, Zoom, Rotation)
         self.bg_surface: cairo.ImageSurface | None = None
         self.bg_path:    str   = ""
         self.bg_img_x_mm:  float = 0.0
         self.bg_img_y_mm:  float = 0.0
         self.bg_img_scale: float = 1.0
+        self.bg_img_rotation: float = 0.0   # Grad, Uhrzeigersinn positiv
         # Ebenen-Elemente
         self.elements:   list[TextElement]  = []
         self.images:     list[ImageElement] = []
@@ -153,6 +154,7 @@ class DesignState:
         self.bg_img_x_mm  = 0.0
         self.bg_img_y_mm  = 0.0
         self.bg_img_scale = 1.0
+        self.bg_img_rotation = 0.0
 
     def all_sorted(self) -> list:
         """Alle ImageElement und TextElement nach z-Wert sortiert (Bilder vor Text bei gleichem z)."""

@@ -99,10 +99,11 @@ def save(path: str | Path, state: DesignState) -> None:
         state.bg_surface.write_to_png(buf)
         img_files["bg.png"] = buf.getvalue()
         design["bg_image"] = {
-            "file":  "bg.png",
-            "x":     state.bg_img_x_mm,
-            "y":     state.bg_img_y_mm,
-            "scale": state.bg_img_scale,
+            "file":     "bg.png",
+            "x":        state.bg_img_x_mm,
+            "y":        state.bg_img_y_mm,
+            "scale":    state.bg_img_scale,
+            "rotation": state.bg_img_rotation,
         }
 
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -166,6 +167,7 @@ def load(path: str | Path) -> DesignState:
             state.bg_img_x_mm  = float(info.get("x", 0.0))
             state.bg_img_y_mm  = float(info.get("y", 0.0))
             state.bg_img_scale = float(info.get("scale", 1.0))
+            state.bg_img_rotation = float(info.get("rotation", 0.0))
 
     for elem_d in sorted(design.get("elements", []), key=lambda e: e.get("z", 0)):
         etype = elem_d.get("type")

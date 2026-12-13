@@ -66,6 +66,23 @@ class PvcFileFormatTests(unittest.TestCase):
         self.assertFalse(loaded.show_nfc_guide)
         self.assertTrue(loaded.is_pvc)
 
+    def test_bg_rotation_round_trip(self):
+        s = DesignState()
+        s.media = MEDIA_PVC
+        # 1×1 PNG als Hintergrund
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 8, 8)
+        cr = cairo.Context(surf)
+        cr.set_source_rgb(1, 0, 0)
+        cr.paint()
+        s.set_bg_image(surf, "red.png")
+        s.bg_img_rotation = 90.0
+        p = Path(self._tmp.name) / "rot.discprint"
+        fmt.save(p, s)
+        data = json.loads(zipfile.ZipFile(p).read("design.json"))
+        self.assertEqual(data["bg_image"]["rotation"], 90.0)
+        loaded = fmt.load(p)
+        self.assertAlmostEqual(loaded.bg_img_rotation, 90.0)
+
     def test_old_files_default_to_disc(self):
         p = Path(self._tmp.name) / "old.discprint"
         with zipfile.ZipFile(p, "w") as z:
