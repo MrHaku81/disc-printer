@@ -60,11 +60,13 @@ class PvcFileFormatTests(unittest.TestCase):
         data = json.loads(zipfile.ZipFile(p).read("design.json"))
         self.assertEqual(data["media"], MEDIA_PVC)
         self.assertEqual(data["pvc_slots"], "A")
-        loaded = fmt.load(p)
+        loaded, state_b, edit = fmt.load(p)
         self.assertEqual(loaded.media, MEDIA_PVC)
         self.assertEqual(loaded.pvc_slots, "A")
         self.assertFalse(loaded.show_nfc_guide)
         self.assertTrue(loaded.is_pvc)
+        self.assertEqual(edit, "A")
+        self.assertEqual(state_b.media, MEDIA_PVC)
 
     def test_bg_rotation_round_trip(self):
         s = DesignState()
@@ -80,16 +82,42 @@ class PvcFileFormatTests(unittest.TestCase):
         fmt.save(p, s)
         data = json.loads(zipfile.ZipFile(p).read("design.json"))
         self.assertEqual(data["bg_image"]["rotation"], 90.0)
-        loaded = fmt.load(p)
+        loaded, _, _ = fmt.load(p)
         self.assertAlmostEqual(loaded.bg_img_rotation, 90.0)
+
+    def test_dual_card_round_trip(self):
+        a = DesignState()
+        a.media = MEDIA_PVC
+        a.pvc_slots = "both"
+        a.set_bg_color(1.0, 0.0, 0.0, 1.0)
+        b = DesignState()
+        b.media = MEDIA_PVC
+        b.set_bg_color(0.0, 0.0, 1.0, 1.0)
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 4, 4)
+        cairo.Context(surf).paint()
+        b.set_bg_image(surf, "blue.png")
+        b.bg_img_scale = 1.5
+        p = Path(self._tmp.name) / "dual.discprint"
+        fmt.save(p, a, state_b=b, edit_slot="B")
+        data = json.loads(zipfile.ZipFile(p).read("design.json"))
+        self.assertIn("card_b", data)
+        self.assertEqual(data["edit_slot"], "B")
+        la, lb, edit = fmt.load(p)
+        self.assertEqual(edit, "B")
+        self.assertAlmostEqual(la.bg_color[0], 1.0)
+        self.assertAlmostEqual(lb.bg_color[2], 1.0)
+        self.assertIsNotNone(lb.bg_surface)
+        self.assertAlmostEqual(lb.bg_img_scale, 1.5)
 
     def test_old_files_default_to_disc(self):
         p = Path(self._tmp.name) / "old.discprint"
         with zipfile.ZipFile(p, "w") as z:
             z.writestr("design.json", json.dumps({"version": 2, "hub_size": 50}))
-        st = fmt.load(p)
+        st, state_b, edit = fmt.load(p)
         self.assertEqual(st.media, MEDIA_DISC)
         self.assertFalse(st.is_pvc)
+        self.assertEqual(edit, "A")
+        self.assertEqual(state_b.media, MEDIA_DISC)
 
 
 class PvcRenderTests(unittest.TestCase):
@@ -149,6 +177,60 @@ class PvcRenderTests(unittest.TestCase):
         self.assertGreater(r, 240)
         self.assertGreater(g, 240)
         self.assertGreater(b, 240)
+
+    def test_dual_designs_print_different_slots(self):
+        a = DesignState()
+        a.media = MEDIA_PVC
+        a.pvc_slots = "both"
+        a.set_bg_color(1.0, 0.0, 0.0, 1.0)
+        b = DesignState()
+        b.media = MEDIA_PVC
+        b.set_bg_color(0.0, 0.0, 1.0, 1.0)
+        page = DiscCanvas.render_for_print(a, state_b=b)
+        ppm = PRINT_PPM
+
+        def sample(slot):
+            cx = int((slot.x_mm + slot.w_mm / 2) * ppm)
+            cy = int((slot.y_mm + slot.h_mm / 2) * ppm)
+            probe = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1)
+            cr = cairo.Context(probe)
+            cr.set_source_surface(page, -cx, -cy)
+            cr.paint()
+            probe.flush()
+            return bytes(probe.get_data()[:4])
+
+        ba, ga, ra, _ = sample(CANON_MP_SLOTS[0])
+        bb, gb, rb, _ = sample(CANON_MP_SLOTS[1])
+        self.assertGreater(ra, 100)
+        self.assertLess(ba, 80)
+        self.assertGreater(bb, 100)
+        self.assertLess(rb, 80)
+
+
+class FitTests(unittest.TestCase):
+    def test_fit_background_centers(self):
+        from disc_printer.fit import fit_background
+        st = DesignState()
+        st.bg_img_x_mm = 3.0
+        st.bg_img_y_mm = -2.0
+        st.bg_img_scale = 2.5
+        fit_background(st)
+        self.assertEqual((st.bg_img_x_mm, st.bg_img_y_mm, st.bg_img_scale),
+                         (0.0, 0.0, 1.0))
+
+    def test_fit_image_cover_fills_card(self):
+        from disc_printer.fit import fit_image_cover
+        from disc_printer.model import ImageElement
+        st = DesignState()
+        st.media = MEDIA_PVC
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 100, 50)
+        img = ImageElement(surface=surf, file_path="t.png",
+                           x=5.0, y=5.0, scale_x=0.1, scale_y=0.1)
+        fit_image_cover(img, st)
+        self.assertEqual((img.x, img.y), (0.0, 0.0))
+        self.assertAlmostEqual(img.scale_x, img.scale_y)
+        # Cover: kürzere Seite füllt die Kartenhöhe
+        self.assertGreater(img.scale_x, 0.1)
 
 
 if __name__ == "__main__":

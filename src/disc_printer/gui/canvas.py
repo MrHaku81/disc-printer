@@ -150,6 +150,13 @@ class DiscCanvas(Gtk.DrawingArea):
 
     # ── Public API ────────────────────────────────────────────────────────────
 
+    def set_state(self, state: DesignState) -> None:
+        """Aktives Design wechseln (z. B. PVC Slot A ↔ B)."""
+        self._state = state
+        self._img_handles = []
+        self._drag_target = None
+        self.queue_draw()
+
     def refresh(self) -> None:
         self.queue_draw()
 
@@ -695,11 +702,12 @@ class DiscCanvas(Gtk.DrawingArea):
 
     @staticmethod
     def render_for_print(state: DesignState,
-                         cal: TrayCalibration | None = None
+                         cal: TrayCalibration | None = None,
+                         state_b: DesignState | None = None,
                          ) -> cairo.ImageSurface:
         """Druckbild 120×120 mm für Disc-Tray bzw. PVC-MP-Tray."""
         if state.is_pvc:
-            return DiscCanvas.render_pvc_tray(state, cal)
+            return DiscCanvas.render_pvc_tray(state, cal, state_b=state_b)
 
         size    = PRINT_PX
         surf    = cairo.ImageSurface(cairo.FORMAT_RGB24, size, size)
@@ -720,9 +728,13 @@ class DiscCanvas(Gtk.DrawingArea):
 
     @staticmethod
     def render_pvc_tray(state: DesignState,
-                        cal: TrayCalibration | None = None
+                        cal: TrayCalibration | None = None,
+                        state_b: DesignState | None = None,
                         ) -> cairo.ImageSurface:
-        """Zwei CR80-Slots auf 120×120 mm (weiße Fläche = keine Tinte)."""
+        """Zwei CR80-Slots auf 120×120 mm (weiße Fläche = keine Tinte).
+
+        ``state`` = Slot A, ``state_b`` = Slot B (fehlt → dasselbe Design wie A).
+        """
         size = PRINT_PX
         surf = cairo.ImageSurface(cairo.FORMAT_RGB24, size, size)
         cr = cairo.Context(surf)
@@ -732,15 +744,22 @@ class DiscCanvas(Gtk.DrawingArea):
         cr.set_source_rgb(1.0, 1.0, 1.0)
         cr.paint()
 
-        card = DiscCanvas.render_card_surface(state)
+        designs = {
+            "A": state,
+            "B": state_b if state_b is not None else state,
+        }
+        cards = {
+            name: DiscCanvas.render_card_surface(st)
+            for name, st in designs.items()
+        }
         which = (state.pvc_slots or "both").upper()
         for slot in CANON_MP_SLOTS:
             if which not in ("BOTH", slot.name):
                 continue
+            card = cards[slot.name]
             x_mm, y_mm, w_mm, h_mm = slot_rect(slot, cal)
             cr.save()
             cr.translate(x_mm * ppm, y_mm * ppm)
-            # Karte ggf. leicht skalieren falls Slot ≠ ISO-Maß
             sx = (w_mm * ppm) / max(1, card.get_width())
             sy = (h_mm * ppm) / max(1, card.get_height())
             cr.scale(sx, sy)

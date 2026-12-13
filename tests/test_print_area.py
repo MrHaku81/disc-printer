@@ -36,15 +36,15 @@ class FileFormatTests(unittest.TestCase):
         fmt.save(p, s)
         d = json.loads(zipfile.ZipFile(p).read("design.json"))
         self.assertEqual((d["version"], d["hub_size"], d["outer_diameter"]), (2, 41.5, 79.5))
-        loaded = fmt.load(p)
+        loaded, _, _ = fmt.load(p)
         self.assertEqual((loaded.inner_mm, loaded.outer_mm), (41.5, 79.5))
 
     def test_old_files_load_with_118(self):
         for hub in (50, 33):
             with self.subTest(hub=hub):
-                st = fmt.load(self._old({"version": 2, "hub_size": hub}))
+                st, _, _ = fmt.load(self._old({"version": 2, "hub_size": hub}))
                 self.assertEqual((st.inner_mm, st.outer_mm), (float(hub), 118.0))
-        st = fmt.load(self._old({"version": 1}))
+        st, _, _ = fmt.load(self._old({"version": 1}))
         self.assertEqual((st.inner_mm, st.outer_mm), (50.0, 118.0))
 
     def test_out_of_range_and_garbage_limited(self):
@@ -54,7 +54,7 @@ class FileFormatTests(unittest.TestCase):
                              ({"hub_size": "nan"}, (50.0, 118.0))):
             with self.subTest(design=design):
                 with self.assertLogs("disc_printer", "WARNING"):
-                    st = fmt.load(self._old(dict(design, version=2)))
+                    st, _, _ = fmt.load(self._old(dict(design, version=2)))
                 self.assertEqual((st.inner_mm, st.outer_mm), want)
 
 

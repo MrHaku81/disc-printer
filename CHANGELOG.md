@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Bild-Elemente weiterhin frei per Kreis-Handle auf der Vorschau. Nützlich für
   Hochformat-Fotos im CR80-Kartenlayout. Rotation des Hintergrunds wird in
   `.discprint` gespeichert.
+- **Einpassen:** Button skaliert Hintergrund bzw. ausgewähltes Bild füllend auf
+  den Druckbereich (Karte bzw. Disc-Außenkreis).
+- **Zwei Kartendesigns (Slot A/B):** Unter PVC getrennt bearbeitbar
+  („Bearbeiten: Slot A/B“); beim Drucken jeweils eigenes Motiv in oben/unten.
+  `.discprint` speichert optional `card_b`.
+
+### Changed
+- **Scrollbar:** Fensterinhalt und linke Spalte scrollen auf kleinen Monitoren,
+  statt abgeschnitten zu werden.
 
 ## [0.4.0] – 2026-12-08
 
