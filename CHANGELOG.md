@@ -19,8 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.discprint` speichert optional `card_b`.
 
 ### Changed
-- **Scrollbar:** Fensterinhalt und linke Spalte scrollen auf kleinen Monitoren,
-  statt abgeschnitten zu werden.
+- **Layout:** Vorschau und Panels wachsen mit dem Fenster; nur Druckbereich/PVC
+  und die rechte Sidebar scrollen bei wenig Platz.
 
 ## [0.4.0] – 2026-12-08
 

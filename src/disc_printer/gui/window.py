@@ -39,7 +39,7 @@ from . import about as _about
 class MainWindow(Gtk.ApplicationWindow):
     def __init__(self, app: Gtk.Application):
         super().__init__(application=app, title="Disc Printer")
-        self.set_default_size(900, 640)
+        self.set_default_size(900, 720)
         self.set_size_request(640, 420)
         # Kein set_icon_name(): Gtk.Application setzt den Standard-Symbolnamen
         # selbst auf die App-ID (de.haku.disc-printer), aber nur, wenn das
@@ -164,29 +164,20 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self.set_titlebar(hb)
 
-        # Gesamter Inhalt scrollbar: auf kleinen Monitoren nichts abschneiden
-        root_sw = Gtk.ScrolledWindow()
-        root_sw.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-        root_sw.set_hexpand(True)
-        root_sw.set_vexpand(True)
-        self.set_child(root_sw)
-
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         outer.set_margin_top(12)
         outer.set_margin_bottom(12)
         outer.set_margin_start(14)
         outer.set_margin_end(14)
-        outer.set_valign(Gtk.Align.START)
-        outer.set_halign(Gtk.Align.FILL)
-        root_sw.set_child(outer)
+        self.set_child(outer)
 
         outer.append(self._build_printer_frame())
         outer.append(self._build_media_section())
 
+        # Paned füllt den Rest und wächst mit dem Fenster
         paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
-        paned.set_vexpand(False)
+        paned.set_vexpand(True)
         paned.set_hexpand(True)
-        paned.set_size_request(-1, 520)
         paned.set_position(450)
         paned.set_shrink_start_child(False)
         paned.set_shrink_end_child(False)
@@ -194,13 +185,14 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._canvas_frame = Gtk.Frame(label=f"  {_('Disc-Vorschau')}  ")
         self._canvas_frame.set_hexpand(True)
-        self._canvas_frame.set_vexpand(False)
+        self._canvas_frame.set_vexpand(True)
 
         ci = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         ci.set_margin_top(8)
         ci.set_margin_bottom(8)
         ci.set_margin_start(8)
         ci.set_margin_end(8)
+        ci.set_vexpand(True)
         self._canvas_frame.set_child(ci)
 
         self._canvas = DiscCanvas(
@@ -212,28 +204,37 @@ class MainWindow(Gtk.ApplicationWindow):
             on_transform_cb     = self._on_canvas_transform,
             on_img_zoom_cb      = self._on_canvas_zoom,
         )
-        self._canvas.set_size_request(280, 280)
+        self._canvas.set_size_request(200, 200)
         self._canvas.set_hexpand(True)
         self._canvas.set_vexpand(True)
         ci.append(self._canvas)
-        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        left.set_valign(Gtk.Align.START)
-        left.append(self._canvas_frame)
-        self._area_frame = self._build_area_section()
-        left.append(self._area_frame)
-        self._pvc_frame = self._build_pvc_section()
-        left.append(self._pvc_frame)
 
-        left_sw = Gtk.ScrolledWindow()
-        left_sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        left_sw.set_vexpand(True)
-        left_sw.set_child(left)
-        paned.set_start_child(left_sw)
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        left.set_hexpand(True)
+        left.set_vexpand(True)
+        left.append(self._canvas_frame)
+
+        # Druckbereich + PVC: bei wenig Höhe scrollbar, Vorschau bleibt expandierend
+        controls = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self._area_frame = self._build_area_section()
+        controls.append(self._area_frame)
+        self._pvc_frame = self._build_pvc_section()
+        controls.append(self._pvc_frame)
+        controls_sw = Gtk.ScrolledWindow()
+        controls_sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        controls_sw.set_vexpand(False)
+        controls_sw.set_hexpand(True)
+        controls_sw.set_max_content_height(280)
+        controls_sw.set_propagate_natural_height(True)
+        controls_sw.set_child(controls)
+        left.append(controls_sw)
+        paned.set_start_child(left)
         self._sync_media_ui()
 
         sw = Gtk.ScrolledWindow()
         sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         sw.set_min_content_width(370)
+        sw.set_hexpand(True)
         sw.set_vexpand(True)
         paned.set_end_child(sw)
 
@@ -242,7 +243,6 @@ class MainWindow(Gtk.ApplicationWindow):
         panel.set_margin_bottom(10)
         panel.set_margin_start(12)
         panel.set_margin_end(12)
-        panel.set_valign(Gtk.Align.START)
         sw.set_child(panel)
 
         panel.append(self._build_background_section())
