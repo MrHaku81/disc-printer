@@ -941,7 +941,7 @@ class MainWindow(Gtk.ApplicationWindow):
         fit_row.set_margin_start(4)
         fit_bg = Gtk.Button(label=_("Einpassen"))
         fit_bg.set_tooltip_text(
-            _("Hintergrund zentrieren und auf den Druckbereich skalieren (füllend)")
+            _("Hintergrund zentrieren und vollständig in den Druckbereich einpassen")
         )
         fit_bg.set_hexpand(True)
         fit_bg.connect("clicked", self._on_bg_fit)
@@ -1420,7 +1420,7 @@ class MainWindow(Gtk.ApplicationWindow):
         rot_row.append(rr)
         fit_img = Gtk.Button(label=_("Einpassen"))
         fit_img.set_tooltip_text(
-            _("Bild zentrieren und auf den Druckbereich skalieren (füllend)")
+            _("Bild zentrieren und vollständig in den Druckbereich einpassen")
         )
         fit_img.set_hexpand(True)
         fit_img.connect("clicked", lambda _: self._on_img_fit())
@@ -1942,9 +1942,14 @@ class MainWindow(Gtk.ApplicationWindow):
         fit_background(s)
         after = (s.bg_img_x_mm, s.bg_img_y_mm, s.bg_img_scale, s.bg_img_rotation)
         if before == after:
+            # Trotzdem UI syncen (Slider), falls Werte schon passten
+            self._sync_scale_slider(s.bg_img_scale)
+            self._canvas.refresh()
             return
         self._apply_bg_transform(*after)
-        log.info("Background image fitted to print area")
+        log.info(
+            f"Background image fitted to print area: scale={s.bg_img_scale:.3f}"
+        )
         self._history.push(Command(
             lambda: _("Einpassen") + ": " + _("Hintergrund"),
             undo_fn=lambda: self._apply_bg_transform(*before),

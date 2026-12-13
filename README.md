@@ -77,8 +77,8 @@ and barcodes inside the centred 64×34 mm antenna-free area.
 
 **Two designs:** Under PVC, use **Bearbeiten: Slot A (oben) / Slot B (unten)** to edit
 each pocket independently. **Drucken: Beide / Nur oben / Nur unten** still chooses which
-physical slots receive ink. **Einpassen** fills the card (or selected image) to the print
-area.
+physical slots receive ink. **Einpassen** scales the background or selected image to fit
+entirely inside the print area.
 
 **Calibration:** X/Y offsets (mm) are stored in `~/.config/disc-printer/settings.json`.
 Tray SKUs can differ by ~1 mm — print a paper proof before committing card stock.

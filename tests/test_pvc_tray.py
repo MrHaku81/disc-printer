@@ -208,29 +208,39 @@ class PvcRenderTests(unittest.TestCase):
 
 
 class FitTests(unittest.TestCase):
-    def test_fit_background_centers(self):
+    def test_fit_background_contains_in_disc(self):
         from disc_printer.fit import fit_background
+        from disc_printer.constants import BG_FIT_MM, PRINT_PPM
         st = DesignState()
+        # Querformat: Default-Zoom 1.0 = Cover; Einpassen = Contain < 1
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 800, 600)
+        st.set_bg_image(surf, "t.png")
         st.bg_img_x_mm = 3.0
         st.bg_img_y_mm = -2.0
         st.bg_img_scale = 2.5
         fit_background(st)
-        self.assertEqual((st.bg_img_x_mm, st.bg_img_y_mm, st.bg_img_scale),
-                         (0.0, 0.0, 1.0))
+        self.assertEqual((st.bg_img_x_mm, st.bg_img_y_mm), (0.0, 0.0))
+        # Contain-Faktor = min/max der Seiten = 600/800
+        self.assertAlmostEqual(st.bg_img_scale, 600 / 800, places=4)
+        self.assertLess(st.bg_img_scale, 1.0)
 
-    def test_fit_image_cover_fills_card(self):
+    def test_fit_image_contains_in_card(self):
         from disc_printer.fit import fit_image_cover
         from disc_printer.model import ImageElement
         st = DesignState()
         st.media = MEDIA_PVC
-        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 100, 50)
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 800, 600)
         img = ImageElement(surface=surf, file_path="t.png",
                            x=5.0, y=5.0, scale_x=0.1, scale_y=0.1)
         fit_image_cover(img, st)
         self.assertEqual((img.x, img.y), (0.0, 0.0))
         self.assertAlmostEqual(img.scale_x, img.scale_y)
-        # Cover: kürzere Seite füllt die Kartenhöhe
-        self.assertGreater(img.scale_x, 0.1)
+        # Contain: ganze Breite der Karte, Höhe bleibt innerhalb
+        tw = CARD_W_MM * PRINT_PPM
+        th = CARD_H_MM * PRINT_PPM
+        self.assertAlmostEqual(img.scale_x, min(tw / 800, th / 600), places=4)
+        self.assertLessEqual(800 * img.scale_x, tw + 0.01)
+        self.assertLessEqual(600 * img.scale_y, th + 0.01)
 
 
 if __name__ == "__main__":
