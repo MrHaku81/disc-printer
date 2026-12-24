@@ -6,7 +6,7 @@ from pathlib import Path
 import cairo
 from gi.repository import Pango
 
-from .constants import DEFAULT_INNER_MM, DEFAULT_OUTER_MM
+from .constants import DEFAULT_INNER_MM, DEFAULT_OUTER_MM, DEFAULT_MEDIA, MEDIA_DISC
 
 
 class TextElement:
@@ -109,23 +109,34 @@ class DesignState:
     """Hält den gesamten Designzustand (Hintergrund + Bilder + Text-Elemente)."""
 
     def __init__(self):
+        # Medienmodus: disc (kreisförmig) oder pvc_card (CR80 Rechteck)
+        self.media:      str   = DEFAULT_MEDIA
+        # PVC: welche Tray-Slots das Design erhalten ("both" | "A" | "B")
+        self.pvc_slots:  str   = "both"
+        # PVC: NFC-Antennen-Hilfslinie in der Vorschau
+        self.show_nfc_guide: bool = True
         # Druckbereich in mm: innerhalb von inner_mm und außerhalb von outer_mm
         # wird nichts gedruckt (und die Vorschau verdeckt das Motiv dort).
         self.inner_mm:   float = DEFAULT_INNER_MM
         self.outer_mm:   float = DEFAULT_OUTER_MM
         self.bg_color:   tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0)
-        # Legacy Hintergrundbild (einfaches bg ohne Rotation/Flip)
+        # Legacy Hintergrundbild (Position, Zoom, Rotation)
         self.bg_surface: cairo.ImageSurface | None = None
         self.bg_path:    str   = ""
         self.bg_img_x_mm:  float = 0.0
         self.bg_img_y_mm:  float = 0.0
         self.bg_img_scale: float = 1.0
+        self.bg_img_rotation: float = 0.0   # Grad, Uhrzeigersinn positiv
         # Ebenen-Elemente
         self.elements:   list[TextElement]  = []
         self.images:     list[ImageElement] = []
         # Selektion
         self.selected_element: TextElement  | None = None
         self.selected_image:   ImageElement | None = None
+
+    @property
+    def is_pvc(self) -> bool:
+        return self.media != MEDIA_DISC
 
     def set_bg_color(self, r: float, g: float, b: float, a: float = 1.0) -> None:
         self.bg_color = (r, g, b, a)
@@ -143,6 +154,7 @@ class DesignState:
         self.bg_img_x_mm  = 0.0
         self.bg_img_y_mm  = 0.0
         self.bg_img_scale = 1.0
+        self.bg_img_rotation = 0.0
 
     def all_sorted(self) -> list:
         """Alle ImageElement und TextElement nach z-Wert sortiert (Bilder vor Text bei gleichem z)."""

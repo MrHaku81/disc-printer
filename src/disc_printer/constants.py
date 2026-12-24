@@ -1,6 +1,31 @@
 DISC_MM      = 120.0
 PREVIEW_PX   = 420
 
+# Medienmodus: Disc (CD/DVD/BD) oder PVC-NFC-Karte (CR80) im MP-Tray
+MEDIA_DISC = "disc"
+MEDIA_PVC  = "pvc_card"
+DEFAULT_MEDIA = MEDIA_DISC
+
+# ISO/IEC 7810 ID-1 / CR80 (Kreditkartenformat). US-Vorlagen nutzen oft
+# 85,725×53,975 mm (3,375×2,125 in); ISO-Nominal 85,60×53,98 mm.
+CARD_W_MM = 85.60
+CARD_H_MM = 53.98
+CARD_CORNER_RADIUS_MM = 3.18
+# Tray-Bleed: nur ~1 mm (kein Beschnitt; zu viel Bleed spritzt aufs Tray)
+CARD_BLEED_MM = 0.95
+CARD_SAFE_MARGIN_MM = 4.0
+
+# NFC/RFID-Antenne (ISO/IEC 14443-1 Class 1): Spule zwischen äußerem und
+# innerem Rechteck, zentriert auf der Karte. Porträts/Barcodes in die innere
+# 64×34-mm-Fläche legen.
+NFC_ANTENNA_OUTER_MM = (81.0, 49.0)
+NFC_ANTENNA_INNER_MM = (64.0, 34.0)
+
+# Canon MP Tray (2 Karten) — Slot-Ursprung oben links der 120×120-mm-Seite
+# (gemessen an mehreren übereinstimmenden Vendor-Vorlagen).
+TRAY_SLOT_A = (17.553, 3.818)    # oberer Slot
+TRAY_SLOT_B = (17.553, 63.868)   # unterer Slot
+
 # Druckbereich (Innen- und Außendurchmesser) in mm; einstellbar im Bereich
 # „Druckbereich“ unter der Vorschau, gespeichert im Design.
 INNER_MIN_MM = 18.0

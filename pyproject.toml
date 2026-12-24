@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "disc-printer"
 # Versionsnummer: src/disc_printer/_version.py (einzige Quelle)
 dynamic = ["version"]
-description = "CD/DVD Disc Label Printer (GTK4 + CUPS)"
+description = "Disc & PVC NFC card label printer (GTK4 + CUPS)"
 requires-python = ">=3.11"
 # PyGObject, pycairo und CUPS-Bindings müssen per Paketmanager installiert werden:
 #   sudo pacman -S python-gobject python-cairo

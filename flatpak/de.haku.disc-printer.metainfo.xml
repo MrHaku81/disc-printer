@@ -4,20 +4,22 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <name>Disc Printer</name>
-  <summary>Universal disc label editor for Linux</summary>
+  <summary>Disc and PVC NFC card label editor for Linux</summary>
   <description>
     <p>
-      Disc Printer is a universal CD/DVD/Blu-ray label editor for Linux that
-      works with any disc-capable printer — no proprietary software required.
-      Printer detection is fully automatic: the application analyses installed
-      CUPS PPD files to identify compatible devices.
+      Disc Printer is a universal CD/DVD/Blu-ray and CR80 PVC NFC card label
+      editor for Linux that works with disc-tray printers — no proprietary
+      software required. Printer detection is fully automatic: the application
+      analyses installed CUPS PPD files to identify compatible devices. PVC
+      cards use the same 120×120 mm disc-tray path (Canon MP tray layout).
     </p>
     <p>Features:</p>
     <ul>
+      <li>Medium switch: disc or CR80 PVC NFC card</li>
       <li>Multiple image layers with move, scale, rotate, flip, lock and visibility</li>
       <li>Per-image opacity, brightness and contrast sliders</li>
       <li>Text elements with font, size, style and colour control</li>
-      <li>Adjustable print area (inner and outer diameter) in millimetres or inches</li>
+      <li>Adjustable disc print area; Canon MP two-slot tray layout for PVC</li>
       <li>Full undo/redo history (Ctrl+Z / Ctrl+Y)</li>
       <li>Save and load designs as .discprint files</li>
       <li>34 UI languages</li>
@@ -35,6 +37,11 @@
     <category>Publishing</category>
   </categories>
   <releases>
+    <release version="0.4.0" date="2026-12-08">
+      <description>
+        <p>PVC NFC cards (CR80) on Canon MP / disc trays: medium switch, card canvas with optional NFC antenna guide, two-slot tray composition, and per-machine calibration offsets. Disc printing unchanged.</p>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-11-24">
       <description>
         <p>New application icon. A menu in the header bar offers "Check for a new version" and "About Disc Printer". The Flatpak bundle does not update itself, so the window shows the installed version and the command to update, and opens the release page in the browser on request. The app does not connect to the internet for this. Printing is unchanged.</p>

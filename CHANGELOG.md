@@ -8,15 +8,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **README mit Bildschirmfotos:** Hauptfenster oben, neuer Abschnitt
-  „Screenshots“ (Druckbereich mit Foto der bedruckten Disc, Bild- und
-  Textelemente, Zoll-Angaben, die beiden Menüfenster, Japanisch und Deutsch).
-  Die Bilder liegen in `docs/screenshots/` und gehören nicht zum Paket
+- **Drehen für Hintergrund und Bild-Elemente:** 90°-Buttons (↺/↻) im Panel;
+  Bild-Elemente weiterhin frei per Kreis-Handle auf der Vorschau. Nützlich für
+  Hochformat-Fotos im CR80-Kartenlayout. Rotation des Hintergrunds wird in
+  `.discprint` gespeichert.
+- **Einpassen:** Button skaliert Hintergrund bzw. ausgewähltes Bild so, dass es
+  vollständig in den Druckbereich passt (Karte bzw. Disc-Außenkreis).
+- **Zwei Kartendesigns (Slot A/B):** Unter PVC getrennt bearbeitbar
+  („Bearbeiten: Slot A/B“); beim Drucken jeweils eigenes Motiv in oben/unten.
+  `.discprint` speichert optional `card_b`.
 
 ### Changed
+- **Layout:** Vorschau und Panels wachsen mit dem Fenster; nur Druckbereich/PVC
+  und die rechte Sidebar scrollen bei wenig Platz.
+- **README:** Originaltext von `main` beibehalten und um PVC-Karten, Einpassen,
+  Slot A/B sowie Screenshots ergänzt.
 - **README:** Epson XP-970 (treiberlos, IPP Everywhere) als getestet
   eingetragen, bestätigt mit 0.3.0 von JPinTX (#3). 80 mm ist bisher nur
   nachgestellt (80-mm-Maße auf einer 120-mm-Disc)
+
+## [0.4.0] – 2026-12-08
+
+PVC-/NFC-Karten (CR80) neben Disc-Labels: gleiches 120×120-mm-Druckbild und dieselben
+CUPS-Disc-Optionen, Layout für Canon-MP-2-Karten-Tray (u. a. TS705a).
+
+### Added
+- **Medium-Umschalter:** CD/DVD/Blu-ray oder PVC-NFC-Karte (CR80)
+- **Karten-Vorschau** mit abgerundeten Ecken und optionaler NFC-Antennen-Hilfslinie
+  (ISO/IEC 14443-1 Class 1)
+- **Canon-MP-Tray-Layout** (2 Slots) beim Drucken; Slot-Auswahl beide / nur oben / nur unten
+- **Kalibrierungs-Offsets** X/Y in den Einstellungen (`tray_calibration`)
+- Tests für Tray-Geometrie, Dateiformat und Druckraster
+
+### Changed
+- Druckdialog und README erklären den PVC-Ablauf (Tray erst nach Aufforderung einlegen,
+  immer zwei Karten beladen)
 
 ## [0.3.0] – 2026-11-24
 

@@ -16,7 +16,9 @@ from ..constants import (
     APP_ID, PRINT_PX, PRINT_PPM,
     INNER_MIN_MM, INNER_MAX_MM, OUTER_MIN_MM, OUTER_MAX_MM, SLIDER_STEP_MM,
     PRESET_STANDARD, PRESET_FULL, HINT_INNER_MIN_MM, HINT_OUTER_MAX_MM,
+    MEDIA_DISC, MEDIA_PVC,
 )
+from ..tray import TrayCalibration
 from ..history import History, Command
 from ..i18n import _
 from .. import i18n as _i18n
@@ -27,6 +29,7 @@ from ..printer import DiscPrinter, lp_error_message
 from ..detection import detect_disc_printers
 from ..model import TextElement, ImageElement, DesignState, design_fingerprint
 from ..image_utils import pixbuf_to_cairo, write_print_png
+from ..fit import fit_background, fit_image_cover
 from ..units import UNITS, clamp, format_number, parse_number, shown_value, snap
 from .canvas import DiscCanvas
 from .dialogs import TextEditDialog
@@ -37,6 +40,7 @@ class MainWindow(Gtk.ApplicationWindow):
     def __init__(self, app: Gtk.Application):
         super().__init__(application=app, title="Disc Printer")
         self.set_default_size(900, 720)
+        self.set_size_request(640, 420)
         # Kein set_icon_name(): Gtk.Application setzt den Standard-Symbolnamen
         # selbst auf die App-ID (de.haku.disc-printer), aber nur, wenn das
         # Symbol installiert ist. Ein eigener Name überschreibt das; bis 0.2.0
@@ -44,7 +48,13 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._printers:          list[DiscPrinter] = []
         self._selected:          DiscPrinter | None = None
-        self._state              = DesignState()
+        # PVC: zwei unabhängige Kartendesigns; Disc nutzt nur Slot A
+        self._cards: dict[str, DesignState] = {
+            "A": DesignState(),
+            "B": DesignState(),
+        }
+        self._edit_slot = "A"
+        self._state = self._cards["A"]
         self._block_scale_signal = False
         # (img, row, name_label, opacity_slider, opacity_label)
         self._img_rows: list[tuple] = []
@@ -82,6 +92,7 @@ class MainWindow(Gtk.ApplicationWindow):
         # Anzeige-Einheit (mm/in): Einstellung, nicht Teil des Designs
         unit = _settings.load().get("unit", "mm")
         self._unit = unit if unit in UNITS else "mm"
+        self._tray_cal = _settings.load_tray_calibration()
 
         # Druckerstatus als (Farbe, Text-Funktion): folgt einem Sprachwechsel
         self._led_state: tuple[str, object] = ("gray", lambda: _("Initialisierung …"))
@@ -161,24 +172,28 @@ class MainWindow(Gtk.ApplicationWindow):
         self.set_child(outer)
 
         outer.append(self._build_printer_frame())
+        outer.append(self._build_media_section())
 
+        # Paned füllt den Rest und wächst mit dem Fenster
         paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         paned.set_vexpand(True)
+        paned.set_hexpand(True)
         paned.set_position(450)
         paned.set_shrink_start_child(False)
         paned.set_shrink_end_child(False)
         outer.append(paned)
 
-        canvas_frame = Gtk.Frame(label=f"  {_('Disc-Vorschau')}  ")
-        canvas_frame.set_hexpand(True)
-        canvas_frame.set_vexpand(True)
+        self._canvas_frame = Gtk.Frame(label=f"  {_('Disc-Vorschau')}  ")
+        self._canvas_frame.set_hexpand(True)
+        self._canvas_frame.set_vexpand(True)
 
         ci = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         ci.set_margin_top(8)
         ci.set_margin_bottom(8)
         ci.set_margin_start(8)
         ci.set_margin_end(8)
-        canvas_frame.set_child(ci)
+        ci.set_vexpand(True)
+        self._canvas_frame.set_child(ci)
 
         self._canvas = DiscCanvas(
             self._state,
@@ -189,15 +204,37 @@ class MainWindow(Gtk.ApplicationWindow):
             on_transform_cb     = self._on_canvas_transform,
             on_img_zoom_cb      = self._on_canvas_zoom,
         )
+        self._canvas.set_size_request(200, 200)
+        self._canvas.set_hexpand(True)
+        self._canvas.set_vexpand(True)
         ci.append(self._canvas)
+
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        left.append(canvas_frame)
-        left.append(self._build_area_section())
+        left.set_hexpand(True)
+        left.set_vexpand(True)
+        left.append(self._canvas_frame)
+
+        # Druckbereich + PVC: bei wenig Höhe scrollbar, Vorschau bleibt expandierend
+        controls = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self._area_frame = self._build_area_section()
+        controls.append(self._area_frame)
+        self._pvc_frame = self._build_pvc_section()
+        controls.append(self._pvc_frame)
+        controls_sw = Gtk.ScrolledWindow()
+        controls_sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        controls_sw.set_vexpand(False)
+        controls_sw.set_hexpand(True)
+        controls_sw.set_max_content_height(280)
+        controls_sw.set_propagate_natural_height(True)
+        controls_sw.set_child(controls)
+        left.append(controls_sw)
         paned.set_start_child(left)
+        self._sync_media_ui()
 
         sw = Gtk.ScrolledWindow()
         sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         sw.set_min_content_width(370)
+        sw.set_hexpand(True)
         sw.set_vexpand(True)
         paned.set_end_child(sw)
 
@@ -316,6 +353,217 @@ class MainWindow(Gtk.ApplicationWindow):
         pbox.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
         pbox.append(self._build_lang_selector())
         return frame
+
+    # ── Medium (Disc / PVC-Karte) ─────────────────────────────────────────────
+
+    def _build_media_section(self) -> Gtk.Frame:
+        frame = Gtk.Frame(label=f"  {_('Medium')}  ")
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        box.set_margin_top(8); box.set_margin_bottom(8)
+        box.set_margin_start(12); box.set_margin_end(12)
+        frame.set_child(box)
+
+        box.append(Gtk.Label(label=_("Bedrucken:"), xalign=0.0))
+        self._media_btns: dict[str, Gtk.ToggleButton] = {}
+        group = None
+        for key, label in (
+            (MEDIA_DISC, _("CD / DVD / Blu-ray")),
+            (MEDIA_PVC, _("PVC-NFC-Karte (CR80)")),
+        ):
+            b = Gtk.ToggleButton(label=label)
+            if group is None:
+                group = b
+            else:
+                b.set_group(group)
+            b.connect("toggled", lambda btn, k=key: self._on_media_toggled(btn, k))
+            box.append(b)
+            self._media_btns[key] = b
+        return frame
+
+    def _build_pvc_section(self) -> Gtk.Frame:
+        frame = Gtk.Frame(label=f"  {_('PVC-Karten-Tray')}  ")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.set_margin_top(6); box.set_margin_bottom(8)
+        box.set_margin_start(10); box.set_margin_end(10)
+        frame.set_child(box)
+
+        hint = Gtk.Label(
+            label=_("Canon MP-/Disc-Tray (2× CR80), z. B. PIXMA TS705a mit "
+                    "Amazon-Tray B0DBVNPGJR. Immer beide Slots beladen — "
+                    "leere Taschen werden mit Tinte besprüht."),
+            xalign=0.0, wrap=True,
+        )
+        hint.add_css_class("dim-label")
+        box.append(hint)
+
+        edit_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        edit_row.append(Gtk.Label(label=_("Bearbeiten:"), xalign=0.0, width_chars=10))
+        self._edit_slot_btns: dict[str, Gtk.ToggleButton] = {}
+        eg = None
+        for key, label in (("A", _("Slot A (oben)")), ("B", _("Slot B (unten)"))):
+            b = Gtk.ToggleButton(label=label)
+            if eg is None:
+                eg = b
+            else:
+                b.set_group(eg)
+            b.connect("toggled", lambda btn, k=key: self._on_edit_slot_toggled(btn, k))
+            edit_row.append(b)
+            self._edit_slot_btns[key] = b
+        box.append(edit_row)
+
+        slot_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        slot_row.append(Gtk.Label(label=_("Drucken:"), xalign=0.0, width_chars=10))
+        self._slot_btns: dict[str, Gtk.ToggleButton] = {}
+        group = None
+        for key, label in (("both", _("Beide")), ("A", _("Nur oben")), ("B", _("Nur unten"))):
+            b = Gtk.ToggleButton(label=label)
+            if group is None:
+                group = b
+            else:
+                b.set_group(group)
+            b.connect("toggled", lambda btn, k=key: self._on_slot_toggled(btn, k))
+            slot_row.append(b)
+            self._slot_btns[key] = b
+        box.append(slot_row)
+
+        self._nfc_check = Gtk.CheckButton(label=_("NFC-Antennen-Hilfslinie anzeigen"))
+        self._nfc_check.connect("toggled", self._on_nfc_guide_toggled)
+        box.append(self._nfc_check)
+
+        cal_lbl = Gtk.Label(label=_("Kalibrierung (mm):"), xalign=0.0)
+        box.append(cal_lbl)
+        cal_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        cal_row.append(Gtk.Label(label="X", xalign=0.0))
+        self._cal_x = Gtk.SpinButton.new_with_range(-5.0, 5.0, 0.05)
+        self._cal_x.set_digits(2)
+        self._cal_x.set_value(self._tray_cal.dx_mm)
+        self._cal_x.connect("value-changed", self._on_cal_changed)
+        cal_row.append(self._cal_x)
+        cal_row.append(Gtk.Label(label="Y", xalign=0.0))
+        self._cal_y = Gtk.SpinButton.new_with_range(-5.0, 5.0, 0.05)
+        self._cal_y.set_digits(2)
+        self._cal_y.set_value(self._tray_cal.dy_mm)
+        self._cal_y.connect("value-changed", self._on_cal_changed)
+        cal_row.append(self._cal_y)
+        reset = Gtk.Button(label=_("Zurücksetzen"))
+        reset.connect("clicked", self._on_cal_reset)
+        cal_row.append(reset)
+        box.append(cal_row)
+
+        tip = Gtk.Label(
+            label=_("Vor dem ersten PVC-Druck: Testseite auf Normalpapier "
+                    "mit Disc-Tray-Einstellungen (120×120 mm, Feed: CD-DVD, "
+                    "Media: Disc) und Offsets anpassen."),
+            xalign=0.0, wrap=True,
+        )
+        tip.add_css_class("dim-label")
+        box.append(tip)
+        return frame
+
+    def _sync_project_fields(self, media: str | None = None,
+                             pvc_slots: str | None = None,
+                             show_nfc: bool | None = None) -> None:
+        """Media-/Druck-Felder auf beide Kartendesigns spiegeln."""
+        for st in self._cards.values():
+            if media is not None:
+                st.media = media
+            if pvc_slots is not None:
+                st.pvc_slots = pvc_slots
+            if show_nfc is not None:
+                st.show_nfc_guide = show_nfc
+
+    def _on_media_toggled(self, btn: Gtk.ToggleButton, key: str) -> None:
+        if not btn.get_active():
+            return
+        if self._state.media == key:
+            return
+        before = self._state.media
+        self._sync_project_fields(media=key)
+        self._sync_media_ui()
+        self._canvas.refresh()
+        self._history.push(Command(
+            lambda: _("Medium") + ": " + (
+                _("PVC-NFC-Karte") if key == MEDIA_PVC else _("Disc")),
+            lambda m=before: self._apply_media(m),
+            lambda m=key: self._apply_media(m),
+        ))
+
+    def _apply_media(self, key: str) -> None:
+        self._sync_project_fields(media=key)
+        self._sync_media_ui()
+        self._canvas.refresh()
+
+    def _on_edit_slot_toggled(self, btn: Gtk.ToggleButton, key: str) -> None:
+        if not btn.get_active():
+            return
+        self._switch_edit_slot(key)
+
+    def _switch_edit_slot(self, slot: str) -> None:
+        if slot not in self._cards or slot == self._edit_slot:
+            return
+        self._flush_gestures()
+        self._history.clear()
+        # Projektfelder vom aktuellen Design übernehmen
+        media = self._state.media
+        pvc_slots = self._state.pvc_slots
+        nfc = self._state.show_nfc_guide
+        self._edit_slot = slot
+        self._state = self._cards[slot]
+        self._sync_project_fields(media=media, pvc_slots=pvc_slots, show_nfc=nfc)
+        self._canvas.set_state(self._state)
+        self._sync_widgets_from_state()
+        self._sync_media_ui()
+        self._on_history_changed()
+        log.info(f"Editing PVC slot {slot}")
+
+    def _on_slot_toggled(self, btn: Gtk.ToggleButton, key: str) -> None:
+        if not btn.get_active():
+            return
+        self._sync_project_fields(pvc_slots=key)
+
+    def _on_nfc_guide_toggled(self, btn: Gtk.CheckButton) -> None:
+        self._sync_project_fields(show_nfc=btn.get_active())
+        self._canvas.refresh()
+
+    def _on_cal_changed(self, _spin) -> None:
+        self._tray_cal = TrayCalibration(
+            dx_mm=self._cal_x.get_value(),
+            dy_mm=self._cal_y.get_value(),
+        )
+        _settings.save_tray_calibration(self._tray_cal)
+
+    def _on_cal_reset(self, _btn) -> None:
+        self._cal_x.set_value(0.0)
+        self._cal_y.set_value(0.0)
+
+    def _sync_media_ui(self) -> None:
+        """Medien-Toggle, Bereichs-/Tray-Sichtbarkeit und Vorschau-Titel."""
+        media = self._state.media if self._state.media in (MEDIA_DISC, MEDIA_PVC) else MEDIA_DISC
+        for key, btn in getattr(self, "_media_btns", {}).items():
+            btn.set_active(key == media)
+        is_pvc = media == MEDIA_PVC
+        if hasattr(self, "_area_frame"):
+            self._area_frame.set_visible(not is_pvc)
+        if hasattr(self, "_pvc_frame"):
+            self._pvc_frame.set_visible(is_pvc)
+        if hasattr(self, "_canvas_frame"):
+            if is_pvc:
+                slot_lbl = _("Slot A (oben)") if self._edit_slot == "A" else _("Slot B (unten)")
+                title = _("Karten-Vorschau") + " — " + slot_lbl
+            else:
+                title = _("Disc-Vorschau")
+            self._canvas_frame.set_label(f"  {title}  ")
+        if hasattr(self, "_slot_btns"):
+            for key, btn in self._slot_btns.items():
+                btn.set_active(key == self._state.pvc_slots)
+        if hasattr(self, "_edit_slot_btns"):
+            for key, btn in self._edit_slot_btns.items():
+                btn.set_active(key == self._edit_slot)
+        if hasattr(self, "_nfc_check"):
+            self._nfc_check.set_active(self._state.show_nfc_guide)
+        self.set_title(
+            _("Disc Printer — PVC-NFC") if is_pvc else _("Disc Printer")
+        )
 
     # ── Druckbereich ──────────────────────────────────────────────────────────
 
@@ -624,13 +872,6 @@ class MainWindow(Gtk.ApplicationWindow):
         fr_row.append(self._clear_img_btn)
         box.append(fr_row)
 
-        hint = Gtk.Label(xalign=0.0)
-        hint.set_markup(
-            f"<small><i>{_('Hintergrundbild: nur Position &amp; Zoom, kein Drehen/Spiegeln.')}</i></small>"
-        )
-        hint.set_margin_start(4)
-        box.append(hint)
-
         box.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
 
         self._transform_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -638,7 +879,9 @@ class MainWindow(Gtk.ApplicationWindow):
 
         t_title = Gtk.Label(xalign=0.0)
         # TRANSLATORS: Section title; "&" must stay as "&amp;" in Pango markup
-        t_title.set_markup(f"<b>{GLib.markup_escape_text(_('Bild-Position & Zoom'))}</b>")
+        t_title.set_markup(
+            f"<b>{GLib.markup_escape_text(_('Bild-Position, Zoom & Drehen'))}</b>"
+        )
         self._transform_box.append(t_title)
 
         sc_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -678,9 +921,36 @@ class MainWindow(Gtk.ApplicationWindow):
         nudge_row.append(rst_t)
         self._transform_box.append(nudge_row)
 
+        rot_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        rot_row.set_margin_start(4)
+        rot_l = Gtk.Button(label="↺ 90°")
+        rot_l.set_tooltip_text(_("Hintergrund 90° gegen den Uhrzeigersinn"))
+        rot_l.set_hexpand(True)
+        rot_l.connect("clicked", lambda _b: self._on_bg_rotate(-90.0))
+        rot_row.append(rot_l)
+        rot_r = Gtk.Button(label="↻ 90°")
+        rot_r.set_tooltip_text(_("Hintergrund 90° im Uhrzeigersinn"))
+        rot_r.set_hexpand(True)
+        rot_r.connect("clicked", lambda _b: self._on_bg_rotate(90.0))
+        rot_row.append(rot_r)
+        self._bg_rot_lbl = Gtk.Label(label="0°", width_chars=5, xalign=1.0)
+        rot_row.append(self._bg_rot_lbl)
+        self._transform_box.append(rot_row)
+
+        fit_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        fit_row.set_margin_start(4)
+        fit_bg = Gtk.Button(label=_("Einpassen"))
+        fit_bg.set_tooltip_text(
+            _("Hintergrund zentrieren und vollständig in den Druckbereich einpassen")
+        )
+        fit_bg.set_hexpand(True)
+        fit_bg.connect("clicked", self._on_bg_fit)
+        fit_row.append(fit_bg)
+        self._transform_box.append(fit_row)
+
         th = Gtk.Label(xalign=0.0)
         th.set_markup(
-            f"<small><i>{_('Bild ziehen = verschieben · Mausrad = Zoom')}</i></small>"
+            f"<small><i>{_('Bild ziehen = verschieben · Mausrad = Zoom · 90°-Drehen fürs Kartenlayout')}</i></small>"
         )
         th.set_margin_start(4)
         self._transform_box.append(th)
@@ -913,7 +1183,12 @@ class MainWindow(Gtk.ApplicationWindow):
         if path.suffix.lower() != ".discprint":
             path = path.with_suffix(".discprint")
         try:
-            _fmt.save(path, self._state)  # loggt selbst
+            _fmt.save(
+                path,
+                self._cards["A"],
+                state_b=self._cards["B"] if self._cards["A"].is_pvc else None,
+                edit_slot=self._edit_slot,
+            )
         except Exception as e:
             log.error(f"Save failed: {e}")
             self._show_error(_("Design konnte nicht gespeichert werden:\n%s") % e)
@@ -979,24 +1254,40 @@ class MainWindow(Gtk.ApplicationWindow):
         self._bg_nudge_before = None
         self._img_gestures.clear()
 
-    def _apply_loaded_design(self, loaded: DesignState) -> None:
+    def _apply_loaded_design(
+        self,
+        loaded: DesignState | tuple[DesignState, DesignState, str],
+    ) -> None:
+        """Lädt ein Design; akzeptiert DesignState oder (A, B, edit_slot)."""
         self._cancel_pending_timers()
 
-        s = self._state
-        s.inner_mm         = loaded.inner_mm
-        s.outer_mm         = loaded.outer_mm
-        s.bg_color         = loaded.bg_color
-        s.bg_surface       = loaded.bg_surface
-        s.bg_path          = loaded.bg_path
-        s.bg_img_x_mm      = loaded.bg_img_x_mm
-        s.bg_img_y_mm      = loaded.bg_img_y_mm
-        s.bg_img_scale     = loaded.bg_img_scale
-        s.elements         = loaded.elements
-        s.images           = loaded.images
-        s.selected_element = None
-        s.selected_image   = None
+        if isinstance(loaded, tuple):
+            state_a, state_b, edit_slot = loaded
+        else:
+            state_a = loaded
+            state_b = DesignState()
+            state_b.media = state_a.media
+            state_b.pvc_slots = state_a.pvc_slots
+            state_b.show_nfc_guide = state_a.show_nfc_guide
+            edit_slot = "A"
+
+        self._cards["A"] = state_a
+        self._cards["B"] = state_b
+        if not state_a.is_pvc:
+            edit_slot = "A"
+        elif edit_slot not in ("A", "B"):
+            edit_slot = "A"
+        self._edit_slot = edit_slot
+        self._state = self._cards[edit_slot]
+        self._sync_project_fields(
+            media=state_a.media,
+            pvc_slots=state_a.pvc_slots,
+            show_nfc=state_a.show_nfc_guide,
+        )
+        self._canvas.set_state(self._state)
 
         self._sync_widgets_from_state()
+        self._sync_media_ui()
         self._history.clear()
         self._clean_fp = self._current_fingerprint()
 
@@ -1023,6 +1314,7 @@ class MainWindow(Gtk.ApplicationWindow):
             self._clear_img_btn.set_sensitive(False)
             self._transform_box.set_sensitive(False)
         self._sync_scale_slider(s.bg_img_scale)
+        self._sync_bg_rotation_label()
 
         self._rebuild_panel()
         self._canvas.update_cursor()
@@ -1030,14 +1322,18 @@ class MainWindow(Gtk.ApplicationWindow):
     # ── Neues Design / ungespeicherte Änderungen ──────────────────────────────
 
     def _current_fingerprint(self) -> str:
-        return design_fingerprint(self._state)
+        fa = design_fingerprint(self._cards["A"])
+        if self._cards["A"].is_pvc:
+            fb = design_fingerprint(self._cards["B"])
+            return f"{fa}|{fb}|{self._edit_slot}"
+        return fa
 
     def _has_unsaved_changes(self) -> bool:
         return self._current_fingerprint() != self._clean_fp
 
     def _reset_design(self) -> None:
         """Zustand wie nach frischem Start. Drucker und Sprache bleiben."""
-        self._apply_loaded_design(DesignState())
+        self._apply_loaded_design((DesignState(), DesignState(), "A"))
         log.info("New design")
 
     def _on_new_clicked(self, _btn) -> None:
@@ -1099,16 +1395,42 @@ class MainWindow(Gtk.ApplicationWindow):
         hdr.append(add_btn)
         box.append(hdr)
 
-        self._flip_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._flip_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self._flip_box.set_margin_start(4)
+        flip_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         fh = Gtk.Button(label="↔ " + _("H spiegeln"))
         fh.set_hexpand(True)
         fh.connect("clicked", lambda _: self._on_flip(horizontal=True))
-        self._flip_box.append(fh)
+        flip_row.append(fh)
         fv = Gtk.Button(label="↕ " + _("V spiegeln"))
         fv.set_hexpand(True)
         fv.connect("clicked", lambda _: self._on_flip(horizontal=False))
-        self._flip_box.append(fv)
+        flip_row.append(fv)
+        self._flip_box.append(flip_row)
+        rot_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        rl = Gtk.Button(label="↺ 90°")
+        rl.set_tooltip_text(_("Ausgewähltes Bild 90° gegen den Uhrzeigersinn"))
+        rl.set_hexpand(True)
+        rl.connect("clicked", lambda _: self._on_img_rotate(-90.0))
+        rot_row.append(rl)
+        rr = Gtk.Button(label="↻ 90°")
+        rr.set_tooltip_text(_("Ausgewähltes Bild 90° im Uhrzeigersinn"))
+        rr.set_hexpand(True)
+        rr.connect("clicked", lambda _: self._on_img_rotate(90.0))
+        rot_row.append(rr)
+        fit_img = Gtk.Button(label=_("Einpassen"))
+        fit_img.set_tooltip_text(
+            _("Bild zentrieren und vollständig in den Druckbereich einpassen")
+        )
+        fit_img.set_hexpand(True)
+        fit_img.connect("clicked", lambda _: self._on_img_fit())
+        rot_row.append(fit_img)
+        self._flip_box.append(rot_row)
+        tip = Gtk.Label(xalign=0.0)
+        tip.set_markup(
+            f"<small><i>{_('Freies Drehen: Kreis-Handle auf der Vorschau ziehen')}</i></small>"
+        )
+        self._flip_box.append(tip)
         self._flip_box.set_visible(False)
         box.append(self._flip_box)
 
@@ -1565,6 +1887,75 @@ class MainWindow(Gtk.ApplicationWindow):
             else:
                 row.remove_css_class("activatable")
 
+    def _on_img_rotate(self, delta_deg: float) -> None:
+        img = self._state.selected_image
+        if img is None or img.locked:
+            return
+        before = img.rotation
+        after = (before + delta_deg) % 360.0
+        if after > 180.0:
+            after -= 360.0
+        img.rotation = after
+        self._canvas.refresh()
+        log.info(f"Image '{img.display_name}' rotation: {after:.1f}°")
+
+        def apply(r: float, i: ImageElement = img) -> None:
+            i.rotation = r
+            self._canvas.refresh()
+
+        self._history.push(Command(
+            lambda n=img.display_name: _("Drehen") + f": {n}",
+            undo_fn=lambda: apply(before),
+            redo_fn=lambda: apply(after),
+        ))
+
+    def _on_img_fit(self) -> None:
+        img = self._state.selected_image
+        if img is None or img.locked or img.surface is None:
+            return
+        before = (img.x, img.y, img.scale_x, img.scale_y)
+        fit_image_cover(img, self._state)
+        after = (img.x, img.y, img.scale_x, img.scale_y)
+        if before == after:
+            return
+        self._canvas.refresh()
+        log.info(
+            f"Image '{img.display_name}' fit: scale={img.scale_x:.3f}"
+        )
+
+        def apply(vals: tuple, i: ImageElement = img) -> None:
+            i.x, i.y, i.scale_x, i.scale_y = vals
+            self._canvas.refresh()
+
+        self._history.push(Command(
+            lambda n=img.display_name: _("Einpassen") + f": {n}",
+            undo_fn=lambda: apply(before),
+            redo_fn=lambda: apply(after),
+        ))
+
+    def _on_bg_fit(self, _btn) -> None:
+        if self._state.bg_surface is None:
+            return
+        self._flush_gestures()
+        s = self._state
+        before = (s.bg_img_x_mm, s.bg_img_y_mm, s.bg_img_scale, s.bg_img_rotation)
+        fit_background(s)
+        after = (s.bg_img_x_mm, s.bg_img_y_mm, s.bg_img_scale, s.bg_img_rotation)
+        if before == after:
+            # Trotzdem UI syncen (Slider), falls Werte schon passten
+            self._sync_scale_slider(s.bg_img_scale)
+            self._canvas.refresh()
+            return
+        self._apply_bg_transform(*after)
+        log.info(
+            f"Background image fitted to print area: scale={s.bg_img_scale:.3f}"
+        )
+        self._history.push(Command(
+            lambda: _("Einpassen") + ": " + _("Hintergrund"),
+            undo_fn=lambda: self._apply_bg_transform(*before),
+            redo_fn=lambda: self._apply_bg_transform(*after),
+        ))
+
     def _on_flip(self, horizontal: bool) -> None:
         img = self._state.selected_image
         if img is None:
@@ -1821,6 +2212,7 @@ class MainWindow(Gtk.ApplicationWindow):
         old_x       = self._state.bg_img_x_mm
         old_y       = self._state.bg_img_y_mm
         old_scale   = self._state.bg_img_scale
+        old_rot     = self._state.bg_img_rotation
         try:
             pixbuf  = GdkPixbuf.Pixbuf.new_from_file(path)
             surface = pixbuf_to_cairo(pixbuf)
@@ -1830,6 +2222,7 @@ class MainWindow(Gtk.ApplicationWindow):
             self._clear_img_btn.set_sensitive(True)
             self._transform_box.set_sensitive(True)
             self._sync_scale_slider(1.0)
+            self._sync_bg_rotation_label()
             self._canvas.update_cursor()
             self._canvas.refresh()
             log.info(
@@ -1843,17 +2236,20 @@ class MainWindow(Gtk.ApplicationWindow):
                     self._state.bg_img_x_mm  = old_x
                     self._state.bg_img_y_mm  = old_y
                     self._state.bg_img_scale = old_scale
+                    self._state.bg_img_rotation = old_rot
                     name = Path(old_path).name if old_path else _("(aus Datei geladen)")
                     self._bg_file_label.set_text(name)
                     self._clear_img_btn.set_sensitive(True)
                     self._transform_box.set_sensitive(True)
                     self._sync_scale_slider(old_scale)
+                    self._sync_bg_rotation_label()
                 else:
                     self._state.clear_bg_image()
                     self._bg_file_label.set_text(_("(kein Bild)"))
                     self._clear_img_btn.set_sensitive(False)
                     self._transform_box.set_sensitive(False)
                     self._sync_scale_slider(1.0)
+                    self._sync_bg_rotation_label()
                 self._canvas.update_cursor()
                 self._canvas.refresh()
 
@@ -1864,6 +2260,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 self._clear_img_btn.set_sensitive(True)
                 self._transform_box.set_sensitive(True)
                 self._sync_scale_slider(1.0)
+                self._sync_bg_rotation_label()
                 self._canvas.update_cursor()
                 self._canvas.refresh()
 
@@ -1878,11 +2275,13 @@ class MainWindow(Gtk.ApplicationWindow):
         old_x       = self._state.bg_img_x_mm
         old_y       = self._state.bg_img_y_mm
         old_scale   = self._state.bg_img_scale
+        old_rot     = self._state.bg_img_rotation
         self._state.clear_bg_image()
         self._bg_file_label.set_text(_("(kein Bild)"))
         self._clear_img_btn.set_sensitive(False)
         self._transform_box.set_sensitive(False)
         self._sync_scale_slider(1.0)
+        self._sync_bg_rotation_label()
         self._canvas.update_cursor()
         self._canvas.refresh()
         log.info(f"Background image removed: {old_path}")
@@ -1892,11 +2291,13 @@ class MainWindow(Gtk.ApplicationWindow):
             self._state.bg_img_x_mm  = old_x
             self._state.bg_img_y_mm  = old_y
             self._state.bg_img_scale = old_scale
+            self._state.bg_img_rotation = old_rot
             name = Path(old_path).name if old_path else _("(aus Datei geladen)")
             self._bg_file_label.set_text(name)
             self._clear_img_btn.set_sensitive(True)
             self._transform_box.set_sensitive(True)
             self._sync_scale_slider(old_scale)
+            self._sync_bg_rotation_label()
             self._canvas.update_cursor()
             self._canvas.refresh()
 
@@ -1906,6 +2307,7 @@ class MainWindow(Gtk.ApplicationWindow):
             self._clear_img_btn.set_sensitive(False)
             self._transform_box.set_sensitive(False)
             self._sync_scale_slider(1.0)
+            self._sync_bg_rotation_label()
             self._canvas.update_cursor()
             self._canvas.refresh()
 
@@ -1950,7 +2352,8 @@ class MainWindow(Gtk.ApplicationWindow):
         return GLib.SOURCE_REMOVE
 
     def _apply_bg_transform(self, x: float | None = None, y: float | None = None,
-                            scale: float | None = None) -> None:
+                            scale: float | None = None,
+                            rotation: float | None = None) -> None:
         s = self._state
         if x is not None:
             s.bg_img_x_mm = x
@@ -1959,7 +2362,38 @@ class MainWindow(Gtk.ApplicationWindow):
         if scale is not None:
             s.bg_img_scale = scale
             self._sync_scale_slider(scale)
+        if rotation is not None:
+            s.bg_img_rotation = rotation
+            self._sync_bg_rotation_label()
         self._canvas.refresh()
+
+    def _sync_bg_rotation_label(self) -> None:
+        if not hasattr(self, "_bg_rot_lbl"):
+            return
+        r = self._state.bg_img_rotation
+        # Anzeige −180…180 für Lesbarkeit
+        shown = ((r + 180.0) % 360.0) - 180.0
+        if abs(shown) < 0.05:
+            shown = 0.0
+        self._bg_rot_lbl.set_text(f"{shown:.0f}°")
+
+    def _on_bg_rotate(self, delta_deg: float) -> None:
+        if self._state.bg_surface is None:
+            return
+        self._flush_gestures()
+        before = self._state.bg_img_rotation
+        after = (before + delta_deg) % 360.0
+        if after > 180.0:
+            after -= 360.0
+        if abs(after - before) < 0.01:
+            return
+        self._apply_bg_transform(rotation=after)
+        log.info(f"Background image rotation: {after:.1f}°")
+        self._history.push(Command(
+            lambda: _("Drehen") + ": " + _("Hintergrund"),
+            undo_fn=lambda: self._apply_bg_transform(rotation=before),
+            redo_fn=lambda: self._apply_bg_transform(rotation=after),
+        ))
 
     def _track_img_gesture(self, kind: str, img_id: int, timers: dict,
                            commit) -> None:
@@ -2050,8 +2484,8 @@ class MainWindow(Gtk.ApplicationWindow):
     def _on_reset_transform(self, _btn) -> None:
         self._flush_gestures()
         s = self._state
-        before = (s.bg_img_x_mm, s.bg_img_y_mm, s.bg_img_scale)
-        after = (0.0, 0.0, 1.0)
+        before = (s.bg_img_x_mm, s.bg_img_y_mm, s.bg_img_scale, s.bg_img_rotation)
+        after = (0.0, 0.0, 1.0, 0.0)
         if before == after:
             return
         self._apply_bg_transform(*after)
@@ -2256,16 +2690,36 @@ class MainWindow(Gtk.ApplicationWindow):
             self._show_error(_("Kein Drucker ausgewählt."))
             return
         p   = self._selected
-        cmd = f"lp -d {p.name} {' '.join(p.lp_options)} <disc.png>"
+        cmd = f"lp -d {p.name} {' '.join(p.lp_options)} <print.png>"
         dlg = Gtk.AlertDialog()
-        dlg.set_message(_("Disc drucken?"))
-        # TRANSLATORS: Print confirmation detail; %(name)s=printer name,
-        # %(px)d=resolution in pixels, %(cmd)s=lp command line
-        dlg.set_detail(
-            _("Drucker:    %(name)s\n"
-              "Auflösung:  %(px)d×%(px)d px  (300 DPI)\n\n"
-              "%(cmd)s") % {"name": p.name, "px": PRINT_PX, "cmd": cmd}
-        )
+        if self._state.is_pvc:
+            dlg.set_message(_("PVC-Karten drucken?"))
+            dlg.set_detail(
+                _("Drucker:    %(name)s\n"
+                  "Medium:     PVC CR80 im MP-/Disc-Tray (120×120 mm)\n"
+                  "Slots:      %(slots)s\n"
+                  "Kalibrierung: X=%(dx).2f mm, Y=%(dy).2f mm\n"
+                  "Auflösung:  %(px)d×%(px)d px  (300 DPI)\n\n"
+                  "Tray erst einlegen, wenn der Drucker danach fragt.\n"
+                  "Beide Kartentaschen beladen (auch bei einem Motiv).\n\n"
+                  "%(cmd)s") % {
+                    "name": p.name,
+                    "slots": self._state.pvc_slots,
+                    "dx": self._tray_cal.dx_mm,
+                    "dy": self._tray_cal.dy_mm,
+                    "px": PRINT_PX,
+                    "cmd": cmd,
+                }
+            )
+        else:
+            dlg.set_message(_("Disc drucken?"))
+            # TRANSLATORS: Print confirmation detail; %(name)s=printer name,
+            # %(px)d=resolution in pixels, %(cmd)s=lp command line
+            dlg.set_detail(
+                _("Drucker:    %(name)s\n"
+                  "Auflösung:  %(px)d×%(px)d px  (300 DPI)\n\n"
+                  "%(cmd)s") % {"name": p.name, "px": PRINT_PX, "cmd": cmd}
+            )
         dlg.set_buttons([_("Abbrechen"), _("Drucken")])
         dlg.set_cancel_button(0)
         dlg.set_default_button(1)
@@ -2282,13 +2736,18 @@ class MainWindow(Gtk.ApplicationWindow):
             return
 
         p  = self._selected
-        st = self._state
+        st = self._cards["A"]
         log.info(
             f"Rendering design for print: {PRINT_PX}×{PRINT_PX} px, "
-            f"inner={st.inner_mm:.1f} mm, outer={st.outer_mm:.1f} mm, printer={p.name}"
+            f"media={st.media}, inner={st.inner_mm:.1f} mm, "
+            f"outer={st.outer_mm:.1f} mm, printer={p.name}"
         )
         try:
-            surf = DiscCanvas.render_for_print(st)
+            surf = DiscCanvas.render_for_print(
+                st,
+                self._tray_cal,
+                state_b=self._cards["B"] if st.is_pvc else None,
+            )
         except Exception as e:
             log.error(f"Render error: {e}")
             self._show_error(_("Render-Fehler:\n%s") % e)

@@ -8,10 +8,13 @@ from gi.repository import Gtk, Gdk, Gio, Pango, PangoCairo
 
 from .._log import log
 from ..constants import (
-    BG_FIT_MM, DISC_MM, PREVIEW_PX, PRINT_PPM, PRINT_PX,
+    BG_FIT_MM, CARD_CORNER_RADIUS_MM, CARD_H_MM, CARD_W_MM, DISC_MM,
+    NFC_ANTENNA_INNER_MM, NFC_ANTENNA_OUTER_MM,
+    PREVIEW_PX, PRINT_PPM, PRINT_PX,
 )
 from ..model import TextElement, ImageElement, DesignState
 from ..image_utils import boost_cairo_surface, is_image_path
+from ..tray import CANON_MP_SLOTS, TrayCalibration, slot_rect
 
 
 def _apply_bc(surface: cairo.ImageSurface,
@@ -147,6 +150,13 @@ class DiscCanvas(Gtk.DrawingArea):
 
     # ── Public API ────────────────────────────────────────────────────────────
 
+    def set_state(self, state: DesignState) -> None:
+        """Aktives Design wechseln (z. B. PVC Slot A ↔ B)."""
+        self._state = state
+        self._img_handles = []
+        self._drag_target = None
+        self.queue_draw()
+
     def refresh(self) -> None:
         self.queue_draw()
 
@@ -188,14 +198,21 @@ class DiscCanvas(Gtk.DrawingArea):
     # ── Hauptzeichnung ────────────────────────────────────────────────────────
 
     def _draw(self, _area, cr: cairo.Context, w: int, h: int) -> None:
+        if self._state.is_pvc:
+            self._draw_pvc(cr, w, h)
+        else:
+            self._draw_disc(cr, w, h)
+        self._draw_selection_handles(cr)
+
+    def _draw_disc(self, cr: cairo.Context, w: int, h: int) -> None:
         size = min(w, h) - 2 * self._PAD
         cx   = w / 2
         cy   = h / 2
         ppm  = size / DISC_MM
 
-        self._cx      = cx
-        self._cy      = cy
-        self._ppm     = ppm
+        self._cx  = cx
+        self._cy  = cy
+        self._ppm = ppm
 
         st      = self._state
         r_disc  = DISC_MM     / 2 * ppm
@@ -203,16 +220,13 @@ class DiscCanvas(Gtk.DrawingArea):
         r_inner = st.inner_mm / 2 * ppm
         r_fit   = BG_FIT_MM   / 2 * ppm
 
-        # 1 ── Canvas-Hintergrund
         cr.set_source_rgb(0.14, 0.14, 0.16)
         cr.paint()
 
-        # 2 ── Disc-Körper
         cr.set_source_rgb(0.22, 0.22, 0.25)
         cr.arc(cx, cy, r_disc, 0, 2 * math.pi)
         cr.fill()
 
-        # 3 ── Druckbereich: dieselbe Maske wie beim Druck
         cr.save()
         DiscCanvas._clip_print_area(cr, cx, cy, r_inner, r_outer)
 
@@ -222,7 +236,6 @@ class DiscCanvas(Gtk.DrawingArea):
         if self._state.bg_surface is not None:
             DiscCanvas._draw_bg_image(cr, self._state, cx, cy, r_fit, ppm)
 
-        # Alle Ebenen nach z sortiert rendern (unsichtbare überspringen)
         for elem in self._state.all_sorted():
             if isinstance(elem, ImageElement):
                 if elem.visible:
@@ -233,14 +246,11 @@ class DiscCanvas(Gtk.DrawingArea):
 
         cr.restore()
 
-        # 4 ── Ring außerhalb des Außendurchmessers: wird nicht bedruckt
         if r_outer < r_disc:
             DiscCanvas._draw_unprinted_ring(cr, cx, cy, r_outer, r_disc)
 
-        # 5 ── Hub (Innendurchmesser), deckend wie die Maske im Druck
         DiscCanvas._draw_hub(cr, cx, cy, r_inner)
 
-        # 6 ── Führungslinie Außendurchmesser
         cr.set_source_rgba(0.45, 0.45, 0.50, 0.45)
         cr.set_line_width(0.8)
         cr.set_dash([5.0, 4.0])
@@ -248,21 +258,73 @@ class DiscCanvas(Gtk.DrawingArea):
         cr.stroke()
         cr.set_dash([])
 
-        # 7 ── Außenrand
         cr.set_source_rgba(0.50, 0.50, 0.55, 0.50)
         cr.set_line_width(1.2)
         cr.arc(cx, cy, r_disc, 0, 2 * math.pi)
         cr.stroke()
 
-        # 8 ── Selektionsrahmen / Handles (außerhalb Clip)
+    def _draw_pvc(self, cr: cairo.Context, w: int, h: int) -> None:
+        """CR80-Karte: Inhalt relativ zum Kartenmittelpunkt (wie Disc)."""
+        avail_w = w - 2 * self._PAD
+        avail_h = h - 2 * self._PAD
+        ppm = min(avail_w / CARD_W_MM, avail_h / CARD_H_MM)
+        card_w = CARD_W_MM * ppm
+        card_h = CARD_H_MM * ppm
+        cx = w / 2
+        cy = h / 2
+        self._cx  = cx
+        self._cy  = cy
+        self._ppm = ppm
+
+        cr.set_source_rgb(0.14, 0.14, 0.16)
+        cr.paint()
+
+        # Kartenkörper mit abgerundeten Ecken
+        rad = CARD_CORNER_RADIUS_MM * ppm
+        DiscCanvas._rounded_rect(cr, cx - card_w / 2, cy - card_h / 2,
+                                 card_w, card_h, rad)
+        cr.set_source_rgb(0.22, 0.22, 0.25)
+        cr.fill()
+
+        cr.save()
+        DiscCanvas._clip_card(cr, cx, cy, card_w, card_h, rad)
+
+        cr.set_source_rgba(*self._state.bg_color)
+        cr.paint()
+
+        # Hintergrund: auf Kartenbreite einpassen (statt Disc-Durchmesser)
+        r_fit = CARD_W_MM / 2 * ppm
+        if self._state.bg_surface is not None:
+            DiscCanvas._draw_bg_image(cr, self._state, cx, cy, r_fit, ppm)
+
+        for elem in self._state.all_sorted():
+            if isinstance(elem, ImageElement):
+                if elem.visible:
+                    DiscCanvas._draw_image_elem(cr, elem, cx, cy, ppm)
+            elif isinstance(elem, TextElement):
+                if elem.visible:
+                    DiscCanvas._draw_text(cr, elem, cx, cy, ppm)
+
+        cr.restore()
+
+        if self._state.show_nfc_guide:
+            DiscCanvas._draw_nfc_guide(cr, cx, cy, ppm)
+
+        # Kartenrand
+        DiscCanvas._rounded_rect(cr, cx - card_w / 2, cy - card_h / 2,
+                                 card_w, card_h, rad)
+        cr.set_source_rgba(0.50, 0.50, 0.55, 0.70)
+        cr.set_line_width(1.4)
+        cr.stroke()
+
+    def _draw_selection_handles(self, cr: cairo.Context) -> None:
+        cx, cy, ppm = self._cx, self._cy, self._ppm
         for elem in self._state.elements:
             if elem.selected and elem._bbox and elem.visible:
                 self._draw_text_selection(cr, elem._bbox, locked=elem.locked)
 
         sel_img = self._state.selected_image
         if sel_img is not None and sel_img.surface is not None and sel_img.visible:
-            # Robuster Fallback: _draw_hw neu berechnen falls _draw_image_elem
-            # es noch nicht gesetzt hat (z. B. Element außerhalb des Clipping-Bereichs)
             if sel_img._draw_hw == 0:
                 iw = sel_img.surface.get_width()
                 ih = sel_img.surface.get_height()
@@ -271,11 +333,6 @@ class DiscCanvas(Gtk.DrawingArea):
                 sel_img._draw_rot = math.radians(sel_img.rotation)
                 sel_img._draw_hw  = iw * abs(sel_img.scale_x) * ppm / PRINT_PPM / 2
                 sel_img._draw_hh  = ih * abs(sel_img.scale_y) * ppm / PRINT_PPM / 2
-                log.debug(
-                    f"Handle fallback: '{sel_img.display_name}' "
-                    f"cx={sel_img._draw_cx:.1f} cy={sel_img._draw_cy:.1f} "
-                    f"hw={sel_img._draw_hw:.1f} hh={sel_img._draw_hh:.1f}"
-                )
             try:
                 self._img_handles = self._draw_img_handles(
                     cr, sel_img, locked=sel_img.locked
@@ -428,9 +485,11 @@ class DiscCanvas(Gtk.DrawingArea):
         sc   = base * state.bg_img_scale
         ox   = state.bg_img_x_mm * ppm
         oy   = state.bg_img_y_mm * ppm
+        rot  = math.radians(state.bg_img_rotation)
 
         cr.save()
         cr.translate(cx + ox, cy + oy)
+        cr.rotate(rot)
         cr.scale(sc, sc)
         cr.translate(-iw / 2, -ih / 2)
         cr.set_source_surface(surf, 0, 0)
@@ -544,25 +603,63 @@ class DiscCanvas(Gtk.DrawingArea):
         cr.arc(cx, cy, 3.0, 0, 2 * math.pi)
         cr.fill()
 
+    # ── PVC-Hilfen ────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _rounded_rect(cr: cairo.Context, x: float, y: float,
+                      w: float, h: float, r: float) -> None:
+        r = min(r, w / 2, h / 2)
+        cr.new_path()
+        cr.move_to(x + r, y)
+        cr.line_to(x + w - r, y)
+        cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+        cr.line_to(x + w, y + h - r)
+        cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+        cr.line_to(x + r, y + h)
+        cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+        cr.line_to(x, y + r)
+        cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+        cr.close_path()
+
+    @staticmethod
+    def _clip_card(cr: cairo.Context, cx: float, cy: float,
+                   card_w: float, card_h: float, rad: float) -> None:
+        DiscCanvas._rounded_rect(cr, cx - card_w / 2, cy - card_h / 2,
+                                 card_w, card_h, rad)
+        cr.clip()
+
+    @staticmethod
+    def _draw_nfc_guide(cr: cairo.Context, cx: float, cy: float,
+                        ppm: float) -> None:
+        """Antennen-Rahmen (Class 1) und sichere Innenfläche."""
+        ow, oh = NFC_ANTENNA_OUTER_MM
+        iw, ih = NFC_ANTENNA_INNER_MM
+        cr.save()
+        # Spulenband: halbtransparenter Rahmen
+        cr.set_source_rgba(0.15, 0.55, 0.75, 0.22)
+        DiscCanvas._rounded_rect(
+            cr, cx - ow / 2 * ppm, cy - oh / 2 * ppm, ow * ppm, oh * ppm, 2 * ppm)
+        cr.fill()
+        cr.set_source_rgba(0.10, 0.45, 0.65, 0.55)
+        cr.set_line_width(1.0)
+        DiscCanvas._rounded_rect(
+            cr, cx - ow / 2 * ppm, cy - oh / 2 * ppm, ow * ppm, oh * ppm, 2 * ppm)
+        cr.stroke()
+        # Sichere Innenfläche (gestrichelt)
+        cr.set_source_rgba(0.20, 0.70, 0.35, 0.70)
+        cr.set_dash([4.0, 3.0])
+        DiscCanvas._rounded_rect(
+            cr, cx - iw / 2 * ppm, cy - ih / 2 * ppm, iw * ppm, ih * ppm, 1.5 * ppm)
+        cr.stroke()
+        cr.set_dash([])
+        cr.restore()
+
     # ── Druck-Rendering ───────────────────────────────────────────────────────
 
     @staticmethod
-    def render_for_print(state: DesignState) -> cairo.ImageSurface:
-        """Druckbild 120×120 mm; außerhalb des Druckbereichs weiß (keine Tinte)."""
-        size    = PRINT_PX
-        surf    = cairo.ImageSurface(cairo.FORMAT_RGB24, size, size)
-        cr      = cairo.Context(surf)
-        cx = cy = size / 2.0
-        ppm     = PRINT_PPM
-        r_fit   = BG_FIT_MM / 2 * ppm
-
-        cr.set_source_rgb(1.0, 1.0, 1.0)
-        cr.paint()
-
-        cr.save()
-        DiscCanvas._clip_print_area(cr, cx, cy, state.inner_mm / 2 * ppm,
-                                    state.outer_mm / 2 * ppm)
-
+    def _paint_design(cr: cairo.Context, state: DesignState,
+                      cx: float, cy: float, ppm: float, r_fit: float) -> None:
+        """Hintergrund + Ebenen (mit Farbboost) in den aktuellen Clip zeichnen."""
         cr.set_source_rgba(*state.bg_color)
         cr.paint()
 
@@ -584,7 +681,91 @@ class DiscCanvas(Gtk.DrawingArea):
                 if elem.visible:
                     DiscCanvas._draw_text(cr, elem, cx, cy, ppm)
 
+    @staticmethod
+    def render_card_surface(state: DesignState) -> cairo.ImageSurface:
+        """Einzelne CR80-Karte bei Druckauflösung (ohne Tray)."""
+        ppm = PRINT_PPM
+        w = max(1, round(CARD_W_MM * ppm))
+        h = max(1, round(CARD_H_MM * ppm))
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+        cr = cairo.Context(surf)
+        cx, cy = w / 2.0, h / 2.0
+        rad = CARD_CORNER_RADIUS_MM * ppm
+
+        cr.set_source_rgba(0, 0, 0, 0)
+        cr.paint()
+        cr.save()
+        DiscCanvas._clip_card(cr, cx, cy, w, h, rad)
+        DiscCanvas._paint_design(cr, state, cx, cy, ppm, CARD_W_MM / 2 * ppm)
         cr.restore()
+        return surf
+
+    @staticmethod
+    def render_for_print(state: DesignState,
+                         cal: TrayCalibration | None = None,
+                         state_b: DesignState | None = None,
+                         ) -> cairo.ImageSurface:
+        """Druckbild 120×120 mm für Disc-Tray bzw. PVC-MP-Tray."""
+        if state.is_pvc:
+            return DiscCanvas.render_pvc_tray(state, cal, state_b=state_b)
+
+        size    = PRINT_PX
+        surf    = cairo.ImageSurface(cairo.FORMAT_RGB24, size, size)
+        cr      = cairo.Context(surf)
+        cx = cy = size / 2.0
+        ppm     = PRINT_PPM
+        r_fit   = BG_FIT_MM / 2 * ppm
+
+        cr.set_source_rgb(1.0, 1.0, 1.0)
+        cr.paint()
+
+        cr.save()
+        DiscCanvas._clip_print_area(cr, cx, cy, state.inner_mm / 2 * ppm,
+                                    state.outer_mm / 2 * ppm)
+        DiscCanvas._paint_design(cr, state, cx, cy, ppm, r_fit)
+        cr.restore()
+        return surf
+
+    @staticmethod
+    def render_pvc_tray(state: DesignState,
+                        cal: TrayCalibration | None = None,
+                        state_b: DesignState | None = None,
+                        ) -> cairo.ImageSurface:
+        """Zwei CR80-Slots auf 120×120 mm (weiße Fläche = keine Tinte).
+
+        ``state`` = Slot A, ``state_b`` = Slot B (fehlt → dasselbe Design wie A).
+        """
+        size = PRINT_PX
+        surf = cairo.ImageSurface(cairo.FORMAT_RGB24, size, size)
+        cr = cairo.Context(surf)
+        ppm = PRINT_PPM
+        cal = cal or TrayCalibration()
+
+        cr.set_source_rgb(1.0, 1.0, 1.0)
+        cr.paint()
+
+        designs = {
+            "A": state,
+            "B": state_b if state_b is not None else state,
+        }
+        cards = {
+            name: DiscCanvas.render_card_surface(st)
+            for name, st in designs.items()
+        }
+        which = (state.pvc_slots or "both").upper()
+        for slot in CANON_MP_SLOTS:
+            if which not in ("BOTH", slot.name):
+                continue
+            card = cards[slot.name]
+            x_mm, y_mm, w_mm, h_mm = slot_rect(slot, cal)
+            cr.save()
+            cr.translate(x_mm * ppm, y_mm * ppm)
+            sx = (w_mm * ppm) / max(1, card.get_width())
+            sy = (h_mm * ppm) / max(1, card.get_height())
+            cr.scale(sx, sy)
+            cr.set_source_surface(card, 0, 0)
+            cr.paint()
+            cr.restore()
         return surf
 
     # ── Hit-Testing ───────────────────────────────────────────────────────────

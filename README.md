@@ -2,6 +2,7 @@
 
 A universal disc label editor for Linux — design and print CD, DVD, and Blu-ray labels
 directly from a GTK4 application, without proprietary software or manufacturer lock-in.
+The same 120×120 mm tray path can also print **CR80 PVC NFC cards**.
 
 <p align="center">
   <img src="docs/screenshots/main-window.png" width="600"
@@ -22,7 +23,10 @@ that does not require Wine, a browser, or a cloud subscription. If your printer 
 directly onto printable CDs/DVDs/Blu-rays and has a CUPS driver installed, Disc Printer
 should work with it.
 
-See [Printer Compatibility](#printer-compatibility) for tested models.
+With a third-party 2-card PVC tray that replaces the multi-purpose / disc tray
+(for example [Amazon B0DBVNPGJR](https://www.amazon.de/dp/B0DBVNPGJR) on a Canon
+PIXMA TS705a), the same application can print CR80 NFC cards. See
+[Printer Compatibility](#printer-compatibility) and [PVC NFC cards](#pvc-nfc-cards).
 
 ## Screenshots
 
@@ -72,6 +76,22 @@ Larry Ewing.
   <em>The interface in Japanese and German, two of 34 languages.</em>
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/pvc-card-slot-a.png" width="380"
+       alt="PVC card editor for tray slot A: CR80 preview with NFC antenna guide, Fit, 90° rotation, and Edit slot A">
+  <img src="docs/screenshots/pvc-card-slot-b.png" width="380"
+       alt="PVC card editor for tray slot B with a different design">
+  <br>
+  <em>PVC NFC cards: slot A and slot B are edited separately, each with its own design.</em>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/pvc-tray-layout.png" width="380"
+       alt="120×120 mm print page with two CR80 cards in the Canon MP tray slots">
+  <br>
+  <em>Print layout: both cards on the same 120×120 mm tray page used for discs.</em>
+</p>
+
 ## Printer Compatibility
 
 Disc Printer does not use a hardcoded model list — it detects disc-capable printers by
@@ -81,10 +101,10 @@ any printer whose CUPS/PPD setup exposes a disc tray should work.
 
 ### Tested & verified
 
-| Printer | Detection | Disc printing | Notes |
-|---|---|---|---|
-| Canon PIXMA TS705a ("TS700 series" in CUPS) | ✅ | ✅ | Multi-purpose tray, full-surface color prints |
-| Epson XP-970 ("XP-970 Series" in CUPS, driverless / IPP Everywhere) | ✅ | ✅ | Tray holds the disc by its centre hole. Confirmed with 0.3.0 by [JPinTX](https://github.com/JPinTX), see [#3](https://github.com/MrHaku81/disc-printer/issues/3) |
+| Printer | Detection | Disc printing | PVC CR80 (MP tray) | Notes |
+|---|---|---|---|---|
+| Canon PIXMA TS705a ("TS700 series" in CUPS) | ✅ | ✅ | ✅ (geometry) | Multi-purpose tray, full-surface color prints; same CUPS options for disc and PVC tray |
+| Epson XP-970 ("XP-970 Series" in CUPS, driverless / IPP Everywhere) | ✅ | ✅ | — | Tray holds the disc by its centre hole. Confirmed with 0.3.0 by [JPinTX](https://github.com/JPinTX), see [#3](https://github.com/MrHaku81/disc-printer/issues/3) |
 
 ### Should work (untested)
 
@@ -113,6 +133,38 @@ the 2.4.x branch, not yet released). Disc Printer then shows an explanatory mess
 Until a CUPS release with the fix is available, set the printer up as a permanent queue
 (e.g. in your desktop's printer settings); it is then detected and printed to as usual.
 
+## PVC NFC cards
+
+Switch **Media** to **PVC NFC card (CR80)**. The editor shows a credit-card canvas
+(85.60×53.98 mm) with an optional ISO/IEC 14443-1 Class 1 antenna guide. On print, the
+design is placed into the measured Canon **MP tray** slots on the same 120×120 mm page
+the disc path already uses:
+
+| Slot | Origin (mm, top-left of page) |
+|---|---|
+| Top (A) | 17.553, 3.818 |
+| Bottom (B) | 17.553, 63.868 |
+
+**Two designs:** under PVC, **Edit: Slot A (top) / Slot B (bottom)** chooses which
+card you are designing. The two pockets keep independent backgrounds, images and text.
+**Print: Both / Top only / Bottom only** still chooses which physical slots receive ink.
+
+**Fit and rotation:** **Fit** centres the background or the selected image and scales it
+so the whole motif is visible inside the print area. **↺ 90°** / **↻ 90°** rotate the
+background or the selected image; image elements can still be rotated freely with the
+circle handle on the preview.
+
+**Printer settings (unchanged from disc):** paper 120×120 mm / Multi Purpose Tray,
+feed **CD-DVD Tray**, media type **Disc**, scale **100%**. Send the job first; insert the
+PVC tray only when the printer asks. Always load **two** inkjet-printable PVC cards
+(empty pockets get sprayed with ink). Prefer 0.76 mm / 30 mil inkjet stock; put portraits
+and barcodes inside the centred 64×34 mm antenna-free area.
+
+**Calibration:** X/Y offsets (mm) are stored in `~/.config/disc-printer/settings.json`.
+Tray SKUs can differ by ~1 mm — print a paper proof before committing card stock.
+
+Use only **inkjet-printable** PVC; plain PVC rejects ink.
+
 ## Features
 
 ### Canvas & layers
@@ -120,6 +172,9 @@ Until a CUPS release with the fix is available, set the printer up as a permanen
 - Per-element 9-handle transform system: drag to move, corner handles to scale
   proportionally, edge handles for axis-only scale, circle handle to rotate freely
 - Mouse-wheel zoom on the selected image element
+- **Fit** scales the background or the selected image so it sits entirely inside the
+  print area (disc outer circle or CR80 card)
+- 90° rotation for the background and for image elements (card layouts)
 - Text elements with full font, size, style, and colour control
 - Double-click a text element on the canvas to edit it in-place
 
@@ -170,13 +225,15 @@ Until a CUPS release with the fix is available, set the printer up as a permanen
   selection, language and unit (not part of the design); New and Open replace the design
   and start a fresh history
 - Drag-and-drop images from a file manager directly onto the canvas
-- Background image with independent position and zoom controls
+- Background image with independent position, zoom, 90° rotation and **Fit**
+- PVC: **Edit** switches between slot A and slot B without mixing the two designs
 
 ### File format
 - Save and load designs as `.discprint` files (ZIP archive containing `design.json` and
   embedded PNG images) — forward and backward compatible across versions. Since 0.2.0
   the file also stores the outer diameter; older files open with 118 mm, and 0.1.3 opens
-  newer files but ignores the outer diameter
+  newer files but ignores the outer diameter. PVC designs can store a second card as
+  optional `card_b`; older files open with an empty slot B
 
 ### Localisation
 34 UI languages: Arabic, Bulgarian, Chinese (Simplified & Traditional), Croatian, Czech,
@@ -384,10 +441,12 @@ tree without installing, `git pull` followed by `make compile-mo` is enough.
    printers are shown in the dropdown.
 2. **Design** — place images and text on the circular canvas. The canvas represents the
    full 120 mm disc; the hub and the ring outside the outer print diameter are covered,
-   exactly as in the print.
+   exactly as in the print. For PVC cards the canvas is the CR80 rectangle; slot A and
+   slot B are separate designs.
 3. **Print** — clicking Print renders the design to a 300 DPI PNG of the 120 mm disc,
    masked to the print area (white inside the inner and outside the outer diameter), and
    submits it to CUPS with the correct media and tray options extracted from the PPD.
+   PVC jobs use the same 120×120 mm page, with each card drawn into its tray slot.
 
 ## Project layout
 
@@ -402,9 +461,10 @@ src/disc_printer/
 │   ├── canvas.py      # Cairo drawing area, handles, drag/rotate/scale
 │   ├── dialogs.py     # Text-edit dialog
 │   └── window.py      # Main GTK4 window, panel, undo/redo wiring, main()
-├── constants.py       # Disc size, print-area ranges/presets/hints, print resolution, app ID
+├── constants.py       # Disc/card size, print-area ranges/presets/hints, print resolution, app ID
 ├── detection.py       # Printer discovery (lpstat, PPD, lpoptions, CUPS HTTP, IPP)
 ├── file_format.py     # .discprint save / load (ZIP + JSON)
+├── fit.py             # Fit background / image into the print area
 ├── history.py         # Command-pattern undo/redo stack
 ├── i18n.py            # gettext localisation
 ├── image_utils.py     # Pixbuf → Cairo, print colour boost, print PNG export
@@ -414,13 +474,14 @@ src/disc_printer/
 ├── paths.py           # Design folder (XDG documents dir, legacy ~/Dokumente), log file path
 ├── printer.py         # DiscPrinter dataclass + lp options
 ├── settings.py        # User settings (~/.config/disc-printer/settings.json)
+├── tray.py            # Canon MP tray slot geometry and calibration
 ├── units.py           # mm / inch display and input (decimal separator per language)
 └── locale/            # 33 translations (.po; .mo compiled at build time),
                        # disc_printer.pot template, LINGUAS;
                        # German is the source language
 tests/                 # unit tests (detection, print errors, i18n, units, print area,
-                       # design folder, log file, start without display, version,
-                       # installation kind) and GUI scenarios on a private
+                       # PVC tray, design folder, log file, start without display,
+                       # version, installation kind) and GUI scenarios on a private
                        # Broadway server
 ```
 
