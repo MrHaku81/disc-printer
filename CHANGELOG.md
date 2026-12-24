@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   und die rechte Sidebar scrollen bei wenig Platz.
 - **README:** Originaltext von `main` beibehalten und um PVC-Karten, Einpassen,
   Slot A/B sowie Screenshots ergänzt.
+- **README:** Epson XP-970 (treiberlos, IPP Everywhere) als getestet
+  eingetragen, bestätigt mit 0.3.0 von JPinTX (#3). 80 mm ist bisher nur
+  nachgestellt (80-mm-Maße auf einer 120-mm-Disc)
 
 ## [0.4.0] – 2026-12-08
 
