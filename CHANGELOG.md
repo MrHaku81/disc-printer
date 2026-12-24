@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Layout:** Vorschau und Panels wachsen mit dem Fenster; nur Druckbereich/PVC
   und die rechte Sidebar scrollen bei wenig Platz.
+- **README:** Originaltext von `main` beibehalten und um PVC-Karten, Einpassen,
+  Slot A/B sowie Screenshots ergänzt.
 
 ## [0.4.0] – 2026-12-08
 

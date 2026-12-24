@@ -663,3 +663,132 @@ msgstr ""
 "\n"
 "This is a known bug in CUPS 2.4.20. Workaround: add the printer permanently "
 "in the printer settings."
+
+#: src/disc_printer/gui/window.py
+msgid "Medium"
+msgstr "Media"
+
+msgid "Bedrucken:"
+msgstr "Print on:"
+
+msgid "CD / DVD / Blu-ray"
+msgstr "CD / DVD / Blu-ray"
+
+msgid "PVC-NFC-Karte (CR80)"
+msgstr "PVC NFC card (CR80)"
+
+msgid "PVC-NFC-Karte"
+msgstr "PVC NFC card"
+
+msgid "Disc"
+msgstr "Disc"
+
+msgid "PVC-Karten-Tray"
+msgstr "PVC card tray"
+
+msgid ""
+"Canon MP-/Disc-Tray (2× CR80), z. B. PIXMA TS705a mit "
+"Amazon-Tray B0DBVNPGJR. Immer beide Slots beladen — "
+"leere Taschen werden mit Tinte besprüht."
+msgstr ""
+"Canon MP / disc tray (2× CR80), e.g. PIXMA TS705a with "
+"Amazon tray B0DBVNPGJR. Always load both slots — "
+"empty pockets get sprayed with ink."
+
+msgid "Bearbeiten:"
+msgstr "Edit:"
+
+msgid "Slot A (oben)"
+msgstr "Slot A (top)"
+
+msgid "Slot B (unten)"
+msgstr "Slot B (bottom)"
+
+msgid "Drucken:"
+msgstr "Print:"
+
+msgid "Beide"
+msgstr "Both"
+
+msgid "Nur oben"
+msgstr "Top only"
+
+msgid "Nur unten"
+msgstr "Bottom only"
+
+msgid "NFC-Antennen-Hilfslinie anzeigen"
+msgstr "Show NFC antenna guide"
+
+msgid "Kalibrierung (mm):"
+msgstr "Calibration (mm):"
+
+msgid ""
+"Vor dem ersten PVC-Druck: Testseite auf Normalpapier "
+"mit Disc-Tray-Einstellungen (120×120 mm, Feed: CD-DVD, "
+"Media: Disc) und Offsets anpassen."
+msgstr ""
+"Before the first PVC print: make a test page on plain paper "
+"with the disc-tray settings (120×120 mm, feed: CD-DVD, "
+"media: Disc) and adjust the offsets."
+
+msgid "Karten-Vorschau"
+msgstr "Card preview"
+
+msgid "Disc Printer — PVC-NFC"
+msgstr "Disc Printer — PVC NFC"
+
+msgid "Bild-Position, Zoom & Drehen"
+msgstr "Image position, zoom & rotation"
+
+msgid "Hintergrund 90° gegen den Uhrzeigersinn"
+msgstr "Rotate background 90° counter-clockwise"
+
+msgid "Hintergrund 90° im Uhrzeigersinn"
+msgstr "Rotate background 90° clockwise"
+
+msgid "Einpassen"
+msgstr "Fit"
+
+msgid "Hintergrund zentrieren und vollständig in den Druckbereich einpassen"
+msgstr "Centre the background and fit it entirely inside the print area"
+
+msgid "Bild ziehen = verschieben · Mausrad = Zoom · 90°-Drehen fürs Kartenlayout"
+msgstr "Drag image = move · Mouse wheel = zoom · 90° rotation for card layouts"
+
+msgid "Ausgewähltes Bild 90° gegen den Uhrzeigersinn"
+msgstr "Rotate selected image 90° counter-clockwise"
+
+msgid "Ausgewähltes Bild 90° im Uhrzeigersinn"
+msgstr "Rotate selected image 90° clockwise"
+
+msgid "Bild zentrieren und vollständig in den Druckbereich einpassen"
+msgstr "Centre the image and fit it entirely inside the print area"
+
+msgid "Freies Drehen: Kreis-Handle auf der Vorschau ziehen"
+msgstr "Free rotation: drag the circle handle on the preview"
+
+msgid "PVC-Karten drucken?"
+msgstr "Print PVC cards?"
+
+msgid ""
+"Drucker:    %(name)s\n"
+"Medium:     PVC CR80 im MP-/Disc-Tray (120×120 mm)\n"
+"Slots:      %(slots)s\n"
+"Kalibrierung: X=%(dx).2f mm, Y=%(dy).2f mm\n"
+"Auflösung:  %(px)d×%(px)d px  (300 DPI)\n"
+"\n"
+"Tray erst einlegen, wenn der Drucker danach fragt.\n"
+"Beide Kartentaschen beladen (auch bei einem Motiv).\n"
+"\n"
+"%(cmd)s"
+msgstr ""
+"Printer:     %(name)s\n"
+"Media:       PVC CR80 in the MP / disc tray (120×120 mm)\n"
+"Slots:       %(slots)s\n"
+"Calibration: X=%(dx).2f mm, Y=%(dy).2f mm\n"
+"Resolution:  %(px)d×%(px)d px  (300 DPI)\n"
+"\n"
+"Insert the tray only when the printer asks for it.\n"
+"Load both card pockets (even for a single design).\n"
+"\n"
+"%(cmd)s"
